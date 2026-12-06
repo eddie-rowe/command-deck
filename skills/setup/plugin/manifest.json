@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "Command Deck",
+  "Version": "0.1.0.0",
+  "Author": "Command Deck",
+  "Description": "A command center on your Stream Deck: each key shows a status, opens a page, or runs a read-only Claude briefing. Hold a key, then tap it, to run.",
+  "UUID": "com.commanddeck.template",
+  "Icon": "imgs/plugin",
+  "Category": "Command Deck",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 3,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24",
+    "Debug": "disabled"
+  },
+  "Actions": [
+    {
+      "Name": "Deck key",
+      "UUID": "com.commanddeck.template.key",
+      "Icon": "imgs/action",
+      "Tooltip": "Place on every key. The key's position decides what it shows.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableAutomaticStates": true,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "imgs/key"
+        }
+      ]
+    }
+  ]
+}

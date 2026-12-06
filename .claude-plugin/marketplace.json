@@ -1,0 +1,11 @@
+{
+  "name": "command-deck",
+  "owner": { "name": "Eddie Rowe" },
+  "plugins": [
+    {
+      "name": "command-deck",
+      "source": "./",
+      "description": "Turn an Elgato Stream Deck into a personal command center: live status keys, one-tap doors, and read-only Claude briefings you start by holding a key."
+    }
+  ]
+}

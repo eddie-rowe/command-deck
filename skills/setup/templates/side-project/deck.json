@@ -1,0 +1,112 @@
+{
+  "name": "Project",
+  "claudePath": "claude",
+  "checkModel": "haiku",
+  "activeHours": [
+    7,
+    23
+  ],
+  "rows": [
+    [
+      "next",
+      "prs",
+      "ci",
+      "issues",
+      "week"
+    ],
+    [
+      "ship",
+      "ideas",
+      "",
+      "",
+      ""
+    ],
+    [
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
+  ],
+  "keys": {
+    "next": {
+      "label": "Next",
+      "run": {
+        "prompt": "prompts/next.md",
+        "tools": [
+          "Bash(gh pr list:*)",
+          "Bash(gh pr view:*)",
+          "Bash(gh pr checks:*)",
+          "Bash(gh issue list:*)",
+          "Bash(gh issue view:*)",
+          "Bash(gh run list:*)",
+          "Bash(gh run view:*)"
+        ],
+        "speak": true
+      }
+    },
+    "prs": {
+      "label": "PRs",
+      "open": "https://github.com/OWNER/REPO/pulls"
+    },
+    "ci": {
+      "label": "CI",
+      "open": "https://github.com/OWNER/REPO/actions"
+    },
+    "issues": {
+      "label": "Issues",
+      "open": "https://github.com/OWNER/REPO/issues"
+    },
+    "week": {
+      "label": "Week",
+      "run": {
+        "prompt": "prompts/week-review.md",
+        "tools": [
+          "Bash(gh pr list:*)",
+          "Bash(gh pr view:*)",
+          "Bash(gh pr checks:*)",
+          "Bash(gh issue list:*)",
+          "Bash(gh issue view:*)",
+          "Bash(gh run list:*)",
+          "Bash(gh run view:*)"
+        ]
+      }
+    },
+    "ship": {
+      "label": "Ship list",
+      "list": {
+        "file": "lists/ship.md",
+        "kind": "checklist",
+        "nudge": true
+      }
+    },
+    "ideas": {
+      "label": "Ideas",
+      "list": {
+        "file": "lists/ideas.md",
+        "kind": "checklist"
+      }
+    }
+  },
+  "checks": [
+    {
+      "id": "repo",
+      "prompt": "prompts/check-repo.md",
+      "tools": [
+        "Bash(gh pr list:*)",
+        "Bash(gh pr view:*)",
+        "Bash(gh pr checks:*)",
+        "Bash(gh issue list:*)",
+        "Bash(gh issue view:*)",
+        "Bash(gh run list:*)",
+        "Bash(gh run view:*)"
+      ],
+      "everyMinutes": 60,
+      "keys": [
+        "prs",
+        "ci"
+      ]
+    }
+  ]
+}

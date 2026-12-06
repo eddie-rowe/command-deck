@@ -1,0 +1,141 @@
+{
+  "name": "Work",
+  "claudePath": "claude",
+  "checkModel": "haiku",
+  "activeHours": [
+    8,
+    19
+  ],
+  "rows": [
+    [
+      "today",
+      "calendar",
+      "email",
+      "followups",
+      "week"
+    ],
+    [
+      "tasks",
+      "waiting",
+      "prep",
+      "wrapup",
+      ""
+    ],
+    [
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
+  ],
+  "keys": {
+    "today": {
+      "label": "Today",
+      "run": {
+        "prompt": "prompts/today.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread",
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ],
+        "speak": true
+      }
+    },
+    "calendar": {
+      "label": "Calendar",
+      "open": "https://calendar.google.com"
+    },
+    "email": {
+      "label": "Email",
+      "open": "https://mail.google.com",
+      "run": {
+        "prompt": "prompts/email-triage.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread"
+        ]
+      }
+    },
+    "followups": {
+      "label": "Follow-ups",
+      "run": {
+        "prompt": "prompts/follow-ups.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread",
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ]
+      }
+    },
+    "week": {
+      "label": "Week",
+      "run": {
+        "prompt": "prompts/week-ahead.md",
+        "tools": [
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ]
+      }
+    },
+    "tasks": {
+      "label": "Tasks",
+      "list": {
+        "file": "lists/tasks.md",
+        "kind": "checklist",
+        "nudge": true
+      }
+    },
+    "waiting": {
+      "label": "Waiting on",
+      "list": {
+        "file": "lists/waiting-on.md",
+        "kind": "checklist"
+      }
+    },
+    "prep": {
+      "label": "Prep",
+      "run": {
+        "prompt": "prompts/meeting-prep.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread",
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars",
+          "mcp__claude_ai_Google_Calendar__get_event"
+        ]
+      }
+    },
+    "wrapup": {
+      "label": "Wrap-up",
+      "run": {
+        "prompt": "prompts/wrap-up.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread",
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ]
+      }
+    }
+  },
+  "checks": [
+    {
+      "id": "inbox-calendar",
+      "prompt": "prompts/check-inbox-calendar.md",
+      "tools": [
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__list_calendars"
+      ],
+      "everyMinutes": 30,
+      "keys": [
+        "calendar",
+        "email"
+      ]
+    }
+  ]
+}

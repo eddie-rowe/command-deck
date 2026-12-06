@@ -1,0 +1,142 @@
+{
+  "name": "Life",
+  "claudePath": "claude",
+  "checkModel": "haiku",
+  "activeHours": [
+    7,
+    22
+  ],
+  "rows": [
+    [
+      "today",
+      "calendar",
+      "email",
+      "followups",
+      "week"
+    ],
+    [
+      "groceries",
+      "chores",
+      "errands",
+      "bills",
+      "money"
+    ],
+    [
+      "",
+      "",
+      "",
+      "",
+      ""
+    ]
+  ],
+  "keys": {
+    "today": {
+      "label": "Today",
+      "run": {
+        "prompt": "prompts/today.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread",
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ],
+        "speak": true
+      }
+    },
+    "calendar": {
+      "label": "Calendar",
+      "open": "https://calendar.google.com"
+    },
+    "email": {
+      "label": "Email",
+      "open": "https://mail.google.com",
+      "run": {
+        "prompt": "prompts/email-triage.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread"
+        ]
+      }
+    },
+    "followups": {
+      "label": "Follow-ups",
+      "run": {
+        "prompt": "prompts/follow-ups.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread",
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ]
+      }
+    },
+    "week": {
+      "label": "Week",
+      "run": {
+        "prompt": "prompts/week-ahead.md",
+        "tools": [
+          "mcp__claude_ai_Google_Calendar__list_events",
+          "mcp__claude_ai_Google_Calendar__list_calendars"
+        ]
+      }
+    },
+    "groceries": {
+      "label": "Groceries",
+      "list": {
+        "file": "lists/groceries.md",
+        "kind": "checklist"
+      }
+    },
+    "chores": {
+      "label": "Chores",
+      "list": {
+        "file": "lists/chores.md",
+        "kind": "recurring"
+      }
+    },
+    "errands": {
+      "label": "Errands",
+      "list": {
+        "file": "lists/errands.md",
+        "kind": "checklist",
+        "nudge": true
+      }
+    },
+    "bills": {
+      "label": "Bills",
+      "list": {
+        "file": "lists/bills.md",
+        "kind": "recurring",
+        "warnDays": 3,
+        "lateIsRed": true
+      }
+    },
+    "money": {
+      "label": "Money",
+      "run": {
+        "prompt": "prompts/money.md",
+        "tools": [
+          "mcp__claude_ai_Gmail__search_threads",
+          "mcp__claude_ai_Gmail__get_thread"
+        ]
+      }
+    }
+  },
+  "checks": [
+    {
+      "id": "inbox-calendar",
+      "prompt": "prompts/check-inbox-calendar.md",
+      "tools": [
+        "mcp__claude_ai_Gmail__search_threads",
+        "mcp__claude_ai_Gmail__get_thread",
+        "mcp__claude_ai_Google_Calendar__list_events",
+        "mcp__claude_ai_Google_Calendar__list_calendars"
+      ],
+      "everyMinutes": 60,
+      "keys": [
+        "calendar",
+        "email"
+      ]
+    }
+  ]
+}

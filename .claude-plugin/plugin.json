@@ -1,0 +1,6 @@
+{
+  "name": "command-deck",
+  "description": "Turn an Elgato Stream Deck into a personal command center: live status keys, one-tap doors, and read-only Claude briefings you start by holding a key.",
+  "version": "0.1.0",
+  "author": { "name": "Eddie Rowe" }
+}
