@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DeckHost, type Deps } from "../src/host/host.js";
 import type { RunOptions, RunResult } from "../src/host/launcher.js";
-import { baseDir } from "../src/host/system.js";
+import type { Voice } from "../src/core/deck.js";
+import { baseDir, rateArgs, speak, type DialogOptions } from "../src/host/system.js";
 
 /** A deck folder on disk, and a host whose runs, voice and opens are recorded instead of real. */
 function setup(deck: Record<string, unknown>, files: Record<string, string> = {}) {
@@ -18,7 +19,8 @@ function setup(deck: Record<string, unknown>, files: Record<string, string> = {}
 
 	const runs: Array<RunOptions & { finish(r: RunResult): void; stopped: boolean }> = [];
 	const opened: string[] = [];
-	const spoken: Array<{ text: string; finish(): void; stopped: boolean }> = [];
+	const spoken: Array<{ text: string; voice?: Voice; finish(): void; stopped: boolean }> = [];
+	const dialogs: DialogOptions[] = [];
 	const logs: string[] = [];
 	const deps: Deps = {
 		run: (opts) => {
@@ -28,10 +30,11 @@ function setup(deck: Record<string, unknown>, files: Record<string, string> = {}
 			runs.push(rec);
 			return { sessionId: "s", startedAt: 0, done, stop: () => ((rec.stopped = true), finish({ code: null })) };
 		},
-		speak: (text) => {
+		openDialog: (opts) => dialogs.push(opts),
+		speak: (text, voice) => {
 			let finish!: (ok: boolean) => void;
 			const done = new Promise<boolean>((r) => (finish = r));
-			const rec = { text, finish: () => finish(true), stopped: false };
+			const rec = { text, voice, finish: () => finish(true), stopped: false };
 			spoken.push(rec);
 			return { done, stop: () => ((rec.stopped = true), finish(false)) };
 		},
@@ -40,12 +43,63 @@ function setup(deck: Record<string, unknown>, files: Record<string, string> = {}
 		log: (m) => logs.push(m),
 	};
 	const host = new DeckHost(home, deps);
-	return { home, host, runs, opened, spoken, logs, write };
+	return { home, host, runs, opened, spoken, dialogs, logs, write };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const noon = new Date(2026, 11, 6, 12, 0);
 const READ = "mcp__claude_ai_Gmail__search_threads";
+
+describe("talk key and voice", () => {
+	const talkDeck = { name: "Life", claudePath: "C:/bin/claude.exe", rows: [["talk"]], keys: { talk: { label: "Talk", talk: { brief: "prompts/secretary.md" } } } };
+
+	it("tap writes the brief where Claude will read it and opens the dialog there, with nothing else", () => {
+		const { home, host, dialogs, runs } = setup(talkDeck, { "prompts/secretary.md": "You are the secretary." });
+		host.load();
+		expect(host.face("talk", noon)).toMatchObject({ look: "quiet", label: "Talk", sub: "to Claude", icon: "mic" });
+		host.tap("talk");
+		expect(dialogs).toEqual([{ claudePath: "C:/bin/claude.exe", dir: join(home, "talk"), title: "Talk - Life" }]);
+		expect(readFileSync(join(home, "talk", "CLAUDE.md"), "utf8")).toBe("You are the secretary.");
+		// The dialog is not a run: the deck starts nothing itself and there is nothing to arm.
+		expect(runs).toHaveLength(0);
+		expect(host.armSub("talk")).toBeUndefined();
+		// A double tap is one dialog.
+		host.tap("talk");
+		expect(dialogs).toHaveLength(1);
+	});
+
+	it("a missing brief opens nothing and shows as failed", () => {
+		const { host, dialogs, logs } = setup(talkDeck);
+		host.load();
+		host.tap("talk");
+		expect(dialogs).toHaveLength(0);
+		expect(host.face("talk", new Date()).look).toBe("failed");
+		expect(logs.join("\n")).toContain("talk: could not open the dialog");
+	});
+
+	it("a spoken report uses the deck's voice when it names one", async () => {
+		const voice = { python: "C:/v/python.exe", name: "fr-CA-SylvieNeural", rate: "-8%" };
+		const { host, runs, spoken } = setup({ name: "L", voice, rows: [["today"]], keys: { today: { label: "Today", run: { prompt: "p.md", tools: [], speak: true } } } }, { "p.md": "x" });
+		host.load();
+		host.fire("today", noon);
+		runs[0]!.finish({ code: 0, result: "All clear today." });
+		await settle();
+		expect(spoken[0]!.voice).toEqual(voice);
+	});
+
+	it("passes a well-formed rate and drops anything else", () => {
+		expect(rateArgs("-8%")).toEqual(["--rate=-8%"]);
+		expect(rateArgs(undefined)).toEqual([]);
+		expect(rateArgs("-8% --voice x")).toEqual([]);
+	});
+
+	it("the voice fails quietly when nothing can start, and a stop is honoured", async () => {
+		expect(await speak("hello", { python: "no-such-python.exe", name: "fr-CA-SylvieNeural" }, "linux").done).toBe(false);
+		const s = speak("hello", undefined, "linux");
+		s.stop();
+		expect(await s.done).toBe(false);
+	});
+});
 
 describe("deck host", () => {
 	it("shows every key as broken, and says why in problems.txt, when the deck file is wrong", () => {

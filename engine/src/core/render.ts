@@ -35,7 +35,7 @@ export function renderFace(face: Face, opts: RenderOptions = {}): string {
 	const parts = [
 		`<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">`,
 		`<rect width="144" height="144" fill="${bg}"/>`,
-		glyph(face.look, p.fg, opts),
+		face.icon === "mic" ? mic(p.fg) : glyph(face.look, p.fg, opts),
 		text(72, 100, 24, p.fg, face.label, 600),
 	];
 	if (face.sub) parts.push(text(72, 126, 18, p.dim, face.sub, 400));
@@ -82,6 +82,15 @@ function glyph(look: Look, color: string, opts: RenderOptions): string {
 		default:
 			return `<circle cx="${cx}" cy="${cy}" r="18" fill="none" stroke="${color}" stroke-width="4" stroke-dasharray="6 7"/>`;
 	}
+}
+
+/** A microphone, for a talk key. */
+function mic(color: string): string {
+	return [
+		`<rect x="62" y="16" width="20" height="34" rx="10" fill="${color}"/>`,
+		`<path d="M 54 40 A 18 18 0 0 0 90 40" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`,
+		`<path d="M 72 58 L 72 68 M 61 68 L 83 68" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`,
+	].join("");
 }
 
 function hatch(): string {

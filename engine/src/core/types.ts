@@ -21,4 +21,6 @@ export interface Face {
 	badge?: string;
 	/** Inverted "tap to run" overlay while a hold has armed this key. */
 	armed?: boolean;
+	/** Draw this instead of the look's own glyph. */
+	icon?: "mic";
 }

@@ -29,6 +29,21 @@ export interface ListConfig {
 	nudge: boolean;
 }
 
+export interface TalkConfig {
+	/** The brief Claude reads when the dialog opens: a file relative to the deck's home folder. */
+	brief: string;
+}
+
+/** A neural voice for spoken reports. The text is sent to Microsoft's read-aloud service. */
+export interface Voice {
+	/** A Python that has the edge-tts package installed. */
+	python: string;
+	/** An edge-tts voice name, e.g. "en-US-AvaMultilingualNeural". */
+	name: string;
+	/** Speed against the voice's normal pace, e.g. "-8%". */
+	rate?: string;
+}
+
 export interface KeyConfig {
 	label: string;
 	/** Tap: a web address, or a file relative to the deck's home folder. */
@@ -36,6 +51,8 @@ export interface KeyConfig {
 	list?: ListConfig;
 	/** Hold, then tap. */
 	run?: RunConfig;
+	/** Tap opens a dialog with Claude in its own window. Such a key has nothing else. */
+	talk?: TalkConfig;
 }
 
 export interface CheckConfig {
@@ -58,6 +75,8 @@ export interface Deck {
 	activeHours: [number, number];
 	/** Model for checks, which run often. Runs started by hand use the CLI's default. */
 	checkModel?: string;
+	/** Leave out to use the system's own voice, which sends nothing anywhere. */
+	voice?: Voice;
 }
 
 export const MIN_CHECK_MINUTES = 15;
@@ -176,6 +195,14 @@ export function parseDeck(raw: unknown): { deck?: Deck; problems: string[] } {
 				};
 			}
 		}
+		if (value.talk !== undefined) {
+			const t = value.talk;
+			if (!isObj(t)) problems.push(`${where}: talk must be an object`);
+			// Tap can mean only one thing on a key, and a dialog is never started by a run.
+			else if (value.open !== undefined || value.list !== undefined || value.run !== undefined) problems.push(`${where}: a talk key cannot also have open, list or run`);
+			else if (typeof t.brief !== "string" || !insideHome(t.brief)) problems.push(`${where}.talk: brief must be a file inside the deck folder`);
+			else key.talk = { brief: t.brief };
+		}
 		keys[id] = key;
 	}
 
@@ -229,8 +256,18 @@ export function parseDeck(raw: unknown): { deck?: Deck; problems: string[] } {
 		else problems.push("checkModel: must be a model name such as haiku");
 	}
 
+	let voice: Voice | undefined;
+	if (raw.voice !== undefined) {
+		const v = raw.voice;
+		if (!isObj(v) || typeof v.python !== "string" || !v.python.trim() || typeof v.name !== "string" || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$/.test(v.name)) {
+			problems.push('voice: needs python (the full path of a Python with edge-tts installed) and name (a voice such as "en-US-AvaMultilingualNeural")');
+		} else if (v.rate !== undefined && (typeof v.rate !== "string" || !/^[+-]\d{1,2}%$/.test(v.rate))) {
+			problems.push('voice: rate must look like "-8%" or "+5%"');
+		} else voice = { python: v.python, name: v.name, rate: v.rate as string | undefined };
+	}
+
 	if (problems.length > 0) return { problems };
-	return { deck: { name, claudePath, rows, keys, checks, activeHours, checkModel }, problems };
+	return { deck: { name, claudePath, rows, keys, checks, activeHours, checkModel, voice }, problems };
 }
 
 /** The key at a position on the device, if any. */

@@ -53,7 +53,8 @@ problems.txt    present only while deck.json has a problem
 | `checkModel` | Optional model for scheduled checks, which run often. `haiku` keeps them cheap. |
 | `activeHours` | `[from, until]` local hours. Checks do not run outside them. Default `[7, 22]`. |
 | `rows` | Key ids by position, top row first. `""` is a blank key. One inner list per device row. |
-| `keys` | Each key has a `label` (12 characters at most) and any of `open`, `list`, `run`. |
+| `keys` | Each key has a `label` (12 characters at most) and any of `open`, `list`, `run`, or `talk` on its own. |
+| `voice` | Optional neural voice for spoken reports: `{ "python": "<full path>", "name": "en-US-AvaMultilingualNeural", "rate": "-8%" }`. See "The voice". |
 | `checks` | Scheduled read-only runs that set the status of the keys they name. |
 
 Device sizes: Mini 3 across by 2 down, Neo 4 by 2, MK.2 and Original 5 by 3, XL 8 by 4, Plus 4 by 2 (dials are not used).
@@ -66,13 +67,15 @@ Device sizes: Mini 3 across by 2 down, Neo 4 by 2, MK.2 and Original 5 by 3, XL 
   - `recurring`: items come due. `warnDays` turns the key amber that many days early. `lateIsRed: true` turns it red when something is late (bills).
 - `run`: `prompt` (a file inside the deck home), `tools` (read-only, see below), `speak` (read the report aloud), `timeoutMinutes` (default 10, at most 30).
 
+- `talk`: `brief` (a file inside the deck home). Tap opens a terminal with Claude in the deck's `talk` folder, where the brief is written as `CLAUDE.md` each time. A talk key cannot also have `open`, `list` or `run`. See "The Talk key".
+
 A key with a `recurring` list cannot also have a `run`: hold-then-tap already ticks off its top item.
 
 ### What a press does
 
 | Press | Effect |
 | --- | --- |
-| Tap | Opens the unread report if there is one; otherwise `open`; otherwise the list file; otherwise the last report. Changes nothing. |
+| Tap | Opens the unread report if there is one; otherwise `open`; otherwise the list file; otherwise the last report. On a talk key, brings the dialog window to the front or opens one. Changes nothing. |
 | Hold 0.6 s, release, tap | Starts the key's `run`. On a running key, stops it. On a `recurring` list, stamps the named item done today. |
 | Any press while a report is being read aloud | Stops the voice and does nothing else. |
 
@@ -87,6 +90,32 @@ The engine accepts only:
 - `Bash(<command>:*)` where the command is two or more words ending in `list`, `view`, `status` or `checks`, for example `Bash(gh pr list:*)`
 
 Anything else is refused and the deck does not load. Runs use `--permission-mode dontAsk`, so a tool that is not named is denied without asking.
+
+## The Talk key
+
+A talk key is how the owner hands something to Claude: "move my dentist appointment", "what is due this week", "add oat milk". Tap it and a terminal opens with Claude, briefed by the key's `brief` file. On Windows a second tap brings the same window back to the front; on macOS each tap opens a new Terminal window.
+
+- **The deck gives Claude nothing but the brief.** The command that opens the window carries Claude's path and nothing else: no prompt, no permission mode, no allowed tools. A test holds this.
+- **Anything done there is done by the owner.** It is an ordinary Claude Code session with its ordinary permission prompts. The rule that a deck never sends, pays, books or deletes still holds for the deck; the dialog is the owner's own.
+- **The brief sets the manners.** The shipped briefs tell Claude to lead with the answer, to recommend with one reason, and to show the exact thing and wait for a yes before anything that leaves the machine or is hard to undo. Edit `prompts/secretary.md` to fit the person.
+- **Speaking instead of typing** is Claude Code's own voice mode: type `/voice` in the window once, then hold Space to talk. It needs a claude.ai sign-in, uses the system's default microphone, and sends the audio to Anthropic to be transcribed.
+- **Needs** Windows Terminal (`wt.exe`) on Windows, or Terminal on macOS. The first time, Claude asks whether to trust the `talk` folder.
+
+## The voice
+
+With no `voice` in the deck file, reports are read by the system's own voice (`say` on macOS, System.Speech on Windows) and nothing leaves the machine.
+
+With `voice` set, the text of each spoken report is sent to Microsoft's read-aloud service through the `edge-tts` Python package, and the audio is played on this machine. **Tell the owner both of these before turning it on:** their report text goes to Microsoft, and the service is not an official API, so it may stop working. When it fails for any reason the system voice reads instead.
+
+To set it up (Python 3.10 or later):
+
+```
+python -m venv <base>/voice/venv
+<base>/voice/venv/Scripts/python -m pip install edge-tts      (bin/python on macOS)
+<that python> -m edge_tts --list-voices
+```
+
+`<base>` is the folder that holds the deck homes. Then set `voice.python` to that Python's full path and `voice.name` to a voice. Voices whose names contain `Multilingual` (for example `en-US-AvaMultilingualNeural`) are the clearest. A voice from another language reads English with that accent, which can be hard to follow; `rate` (for example `"-8%"`) slows it down. Play the owner two or three samples and let them choose.
 
 ## List files
 
@@ -110,7 +139,7 @@ Recurring:
 
 ## Prompts
 
-A briefing prompt is plain instructions. The engine adds the current date and time. Write for the ear if `speak` is on: no lists, no headings, a word limit.
+A briefing prompt is plain instructions. The engine adds the current date and time. Follow `principles.md`: the bottom line and the count first; each thing that needs the owner as the fact, "I recommend", and one reason; "This one is hard to undo" where it is; one "I could not verify" sentence when a source could not be read; the first thing repeated at the end. Write for the ear if `speak` is on: sentences under 14 words, no lists, no headings, a word limit. The shipped `today.md` and `next.md` are the pattern.
 
 A check prompt says how to work out each key's status. The engine adds the output contract itself: the run must end with a `STATUS {...}` line giving each key a `look` (`ok`, `waiting`, `failed`, `quiet`) and a `sub` of 16 characters at most. Only that line is kept. A key the check leaves out, or a check that fails, shows "?" once its last reading is older than two and a half intervals.
 
@@ -130,8 +159,9 @@ A check prompt says how to work out each key's status. The engine adds the outpu
 
 - **Not tested on macOS yet.** The engine is written for both systems and tested on Windows. The macOS paths, `say` voice and profile writing follow Elgato's and Apple's documented behaviour but have not been run on a Mac.
 - **No approve or deny keys, and no live Claude Code session keys.** Those need Claude Code hooks and a local listener; they are not part of this engine.
-- **No actions.** No key can send, pay, book or post. This is deliberate.
+- **No actions.** No key can send, pay, book or post. This is deliberate. The Talk key opens a window where the owner can ask Claude to act; the deck takes no part in what happens there.
 - **No app shortcuts on tap** (macOS Shortcuts, AppleScript, shell commands).
 - **No dials or touch strip** (Stream Deck Plus).
 - **One profile page per deck.**
-- **Speech uses the system voice.** No voice input.
+- **No live "in a dialog" face on the Talk key.** Showing that a dialog is open needs Claude Code hooks and a local listener, which this engine does not have.
+- **On macOS the Talk key opens a new window on every tap**, and has not been run on a Mac.

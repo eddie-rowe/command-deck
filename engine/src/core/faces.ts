@@ -35,6 +35,8 @@ export function keyFace(cfg: KeyConfig, st: KeyState, nowMs: number): Face {
 	if (st.unread) return { look: "ok", label, sub: "report ready", badge: "1" };
 	if (st.failedAt !== undefined && nowMs - st.failedAt < FAILED_SHOW_MS) return { look: "failed", label, sub: `failed · ${age(nowMs - st.failedAt)}` };
 
+	if (cfg.talk) return { look: "quiet", label, sub: "to Claude", icon: "mic" };
+
 	if (cfg.list) {
 		if (!st.list || st.list === "missing") return { look: "unknown", label, sub: "no list" };
 		return { look: st.list.look, label, sub: st.list.sub };

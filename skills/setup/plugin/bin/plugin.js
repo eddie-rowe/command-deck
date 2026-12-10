@@ -25163,7 +25163,7 @@ function renderFace(face, opts = {}) {
   const parts = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144">`,
     `<rect width="144" height="144" fill="${bg}"/>`,
-    glyph(face.look, p.fg, opts),
+    face.icon === "mic" ? mic(p.fg) : glyph(face.look, p.fg, opts),
     text(72, 100, 24, p.fg, face.label, 600)
   ];
   if (face.sub) parts.push(text(72, 126, 18, p.dim, face.sub, 400));
@@ -25207,6 +25207,13 @@ function glyph(look, color, opts) {
     default:
       return `<circle cx="${cx}" cy="${cy}" r="18" fill="none" stroke="${color}" stroke-width="4" stroke-dasharray="6 7"/>`;
   }
+}
+function mic(color) {
+  return [
+    `<rect x="62" y="16" width="20" height="34" rx="10" fill="${color}"/>`,
+    `<path d="M 54 40 A 18 18 0 0 0 90 40" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`,
+    `<path d="M 72 58 L 72 68 M 61 68 L 83 68" fill="none" stroke="${color}" stroke-width="5" stroke-linecap="round"/>`
+  ].join("");
 }
 function hatch() {
   const lines = [];
@@ -25372,6 +25379,13 @@ function parseDeck(raw) {
         };
       }
     }
+    if (value.talk !== void 0) {
+      const t = value.talk;
+      if (!isObj(t)) problems.push(`${where}: talk must be an object`);
+      else if (value.open !== void 0 || value.list !== void 0 || value.run !== void 0) problems.push(`${where}: a talk key cannot also have open, list or run`);
+      else if (typeof t.brief !== "string" || !insideHome(t.brief)) problems.push(`${where}.talk: brief must be a file inside the deck folder`);
+      else key.talk = { brief: t.brief };
+    }
     keys[id] = key;
   }
   const rows = [];
@@ -25420,11 +25434,61 @@ function parseDeck(raw) {
     if (typeof raw.checkModel === "string" && /^[a-z0-9][a-z0-9.-]{0,40}$/.test(raw.checkModel)) checkModel = raw.checkModel;
     else problems.push("checkModel: must be a model name such as haiku");
   }
+  let voice;
+  if (raw.voice !== void 0) {
+    const v = raw.voice;
+    if (!isObj(v) || typeof v.python !== "string" || !v.python.trim() || typeof v.name !== "string" || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$/.test(v.name)) {
+      problems.push('voice: needs python (the full path of a Python with edge-tts installed) and name (a voice such as "en-US-AvaMultilingualNeural")');
+    } else if (v.rate !== void 0 && (typeof v.rate !== "string" || !/^[+-]\d{1,2}%$/.test(v.rate))) {
+      problems.push('voice: rate must look like "-8%" or "+5%"');
+    } else voice = { python: v.python, name: v.name, rate: v.rate };
+  }
   if (problems.length > 0) return { problems };
-  return { deck: { name, claudePath, rows, keys, checks, activeHours, checkModel }, problems };
+  return { deck: { name, claudePath, rows, keys, checks, activeHours, checkModel, voice }, problems };
 }
 function keyAt(deck, column, row) {
   return deck.rows[row]?.[column] || void 0;
+}
+
+// src/core/dialog.ts
+var DIALOG_DEBOUNCE_MS = 3e3;
+function dialogDue(lastOpenedMs, nowMs) {
+  return nowMs - lastOpenedMs >= DIALOG_DEBOUNCE_MS;
+}
+function dialogTitle(deckName) {
+  const name = deckName.replace(/[^A-Za-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  return name ? `Talk - ${name}` : "Talk";
+}
+var appleString = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+function dialogCommand(claudePath, dir, title, platform) {
+  if (!claudePath.trim() || !dir.trim()) return void 0;
+  if (platform === "win32") {
+    return { cmd: "wt.exe", args: ["-w", "new", "new-tab", "-d", dir, "--title", title, "--suppressApplicationTitle", claudePath] };
+  }
+  if (platform === "darwin") {
+    const script = `tell application "Terminal" to do script "cd " & quoted form of ${appleString(dir)} & " && " & quoted form of ${appleString(claudePath)}`;
+    return { cmd: "/usr/bin/osascript", args: ["-e", script, "-e", 'tell application "Terminal" to activate'] };
+  }
+  return void 0;
+}
+function focusScript(title, tries) {
+  const safe = title.replace(/[^A-Za-z0-9 -]+/g, " ");
+  return [
+    // The class is an IntPtr because PowerShell turns a null string into "", which matches no window.
+    `Add-Type -Namespace CD -Name Win -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr c, string t); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);'`,
+    `$h = [IntPtr]::Zero`,
+    `foreach ($i in 1..${Math.max(1, Math.floor(tries))}) { $h = [CD.Win]::FindWindow([IntPtr]::Zero, '${safe}'); if ($h -ne [IntPtr]::Zero) { break }; Start-Sleep -Milliseconds 300 }`,
+    `if ($h -eq [IntPtr]::Zero) { exit 1 }`,
+    `[CD.Win]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero); [CD.Win]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)`,
+    `if ([CD.Win]::IsIconic($h)) { [void][CD.Win]::ShowWindow($h, 9) }`,
+    `[void][CD.Win]::SetForegroundWindow($h)`
+  ].join("; ");
+}
+var FOCUS_TRIES_NEW = 20;
+var FOCUS_TRIES_OPEN = 2;
+function focusCommand(platform, title, tries) {
+  if (platform !== "win32") return void 0;
+  return { cmd: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(focusScript(title, tries), "utf16le").toString("base64")] };
 }
 
 // src/core/faces.ts
@@ -25441,6 +25505,7 @@ function keyFace(cfg, st, nowMs) {
   if (st.runningSince !== void 0) return { look: "running", label, sub: `working ${age(nowMs - st.runningSince)}` };
   if (st.unread) return { look: "ok", label, sub: "report ready", badge: "1" };
   if (st.failedAt !== void 0 && nowMs - st.failedAt < FAILED_SHOW_MS) return { look: "failed", label, sub: `failed \xB7 ${age(nowMs - st.failedAt)}` };
+  if (cfg.talk) return { look: "quiet", label, sub: "to Claude", icon: "mic" };
   if (cfg.list) {
     if (!st.list || st.list === "missing") return { look: "unknown", label, sub: "no list" };
     return { look: st.list.look, label, sub: st.list.sub };
@@ -25602,6 +25667,7 @@ var DeckHost = class {
   checkRunning = /* @__PURE__ */ new Set();
   speech;
   deckStamp = "";
+  dialogAtMs = 0;
   // ---- loading ----
   /** Read deck.json again if it changed. Safe to call on every tick. */
   load() {
@@ -25752,9 +25818,31 @@ ${extra}`;
       st.unread = false;
       return this.deps.openFile(st.reportPath);
     }
+    if (key.talk) return this.openTalk(id, key.talk.brief);
     if (key.open) return /^https?:\/\//i.test(key.open) ? this.deps.openUrl(key.open) : this.deps.openFile(join2(this.home, key.open));
     if (key.list) return this.deps.openFile(join2(this.home, key.list.file));
     if (st.reportPath) this.deps.openFile(st.reportPath);
+  }
+  /**
+   * Open the dialog: a terminal running Claude in the deck's own `talk` folder, with the
+   * key's brief written there as CLAUDE.md. The deck gives Claude nothing else: no prompt,
+   * no permissions. The owner types or speaks, and Claude asks them there before it acts.
+   */
+  openTalk(id, briefFile) {
+    const deck = this.deck;
+    const nowMs = Date.now();
+    if (!deck || !dialogDue(this.dialogAtMs, nowMs)) return;
+    this.dialogAtMs = nowMs;
+    try {
+      const brief = readFileSync2(join2(this.home, briefFile), "utf8");
+      const dir = join2(this.home, "talk");
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join2(dir, "CLAUDE.md"), brief);
+      this.deps.openDialog({ claudePath: deck.claudePath, dir, title: dialogTitle(deck.name) });
+    } catch (err) {
+      this.state(id).failedAt = nowMs;
+      this.deps.log(`talk: could not open the dialog (${briefFile}): ${String(err)}`);
+    }
   }
   /** What a hold would arm on this key, as the words to show, or undefined when there is nothing to arm. */
   armSub(id) {
@@ -25827,7 +25915,7 @@ ${extra}`;
     const text2 = speakable(report);
     if (!text2) return;
     this.speech?.s.stop();
-    const s = this.deps.speak(text2);
+    const s = this.deps.speak(text2, this.deck?.voice);
     this.speech = { key: id, s };
     const st = this.state(id);
     st.speaking = true;
@@ -25906,7 +25994,9 @@ function killTree(child) {
 
 // src/host/system.ts
 import { spawn as spawn2 } from "node:child_process";
-import { homedir } from "node:os";
+import { randomUUID as randomUUID4 } from "node:crypto";
+import { rmSync as rmSync2, statSync as statSync2 } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join as join3 } from "node:path";
 function baseDir(env = process.env, platform = process.platform) {
   if (env.COMMAND_DECK_HOME) return env.COMMAND_DECK_HOME;
@@ -25922,36 +26012,108 @@ function openLocalFile(path5) {
   } catch {
   }
 }
-var WINDOWS_SCRIPT = [
+function openDialog(o, onProblem, platform = process.platform) {
+  const start = () => {
+    const command = dialogCommand(o.claudePath, o.dir, o.title, platform);
+    if (!command) return onProblem("talk: this system has no terminal the deck knows how to open");
+    try {
+      spawn2(command.cmd, command.args, { detached: true, stdio: "ignore" }).on("error", (err) => onProblem(`talk: could not open a terminal: ${String(err)}`)).unref();
+      const front2 = focusCommand(platform, o.title, FOCUS_TRIES_NEW);
+      if (front2) spawn2(front2.cmd, front2.args, { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {
+      }).unref();
+    } catch (err) {
+      onProblem(`talk: could not open a terminal: ${String(err)}`);
+    }
+  };
+  const front = focusCommand(platform, o.title, FOCUS_TRIES_OPEN);
+  if (!front) return start();
+  try {
+    const child = spawn2(front.cmd, front.args, { stdio: "ignore", windowsHide: true });
+    child.on("error", start);
+    child.on("close", (code) => {
+      if (code !== 0) start();
+    });
+  } catch {
+    start();
+  }
+}
+var SYNTH_TIMEOUT_MS = 3e4;
+var PS_ARGS = ["-NoProfile", "-NonInteractive", "-Command"];
+var WINDOWS_VOICE = [
   "[Console]::InputEncoding = [Text.Encoding]::UTF8",
   "Add-Type -AssemblyName System.Speech",
   "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer",
   "$s.Rate = 1",
   "$s.Speak([Console]::In.ReadToEnd())"
 ].join("; ");
-function speak(text2) {
+var WINDOWS_PLAY = [
+  "Add-Type -AssemblyName PresentationCore",
+  "$p = New-Object System.Windows.Media.MediaPlayer",
+  "$p.Open([Uri]$env:CD_AUDIO)",
+  "$p.Play()",
+  "$n = 0",
+  "while (-not $p.NaturalDuration.HasTimeSpan -and $n -lt 100) { Start-Sleep -Milliseconds 100; $n++ }",
+  "if (-not $p.NaturalDuration.HasTimeSpan) { exit 3 }",
+  "Start-Sleep -Milliseconds ($p.NaturalDuration.TimeSpan.TotalMilliseconds + 300)",
+  "$p.Close()"
+].join("; ");
+function rateArgs(rate) {
+  return rate && /^[+-]\d{1,2}%$/.test(rate) ? [`--rate=${rate}`] : [];
+}
+function speak(text2, voice, platform = process.platform) {
   let child;
   let stopped = false;
-  const done = new Promise((resolve) => {
+  const step = (cmd, args, input2, env, timeoutMs) => new Promise((resolve) => {
+    if (stopped) return resolve(false);
+    let timer;
     try {
-      if (process.platform === "win32") {
-        child = spawn2("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT], { windowsHide: true, stdio: ["pipe", "ignore", "ignore"] });
-      } else if (process.platform === "darwin") {
-        child = spawn2("/usr/bin/say", ["-f", "-"], { stdio: ["pipe", "ignore", "ignore"] });
-      } else {
-        return resolve(false);
-      }
+      child = spawn2(cmd, args, { windowsHide: true, stdio: [input2 === void 0 ? "ignore" : "pipe", "ignore", "ignore"], env: env ?? process.env });
     } catch {
       return resolve(false);
     }
-    child.on("error", () => resolve(false));
-    child.on("close", (code) => resolve(code === 0 && !stopped));
-    child.stdin?.on("error", () => {
+    const mine = child;
+    if (timeoutMs) timer = setTimeout(() => mine.kill(), timeoutMs);
+    mine.on("error", () => {
+      clearTimeout(timer);
+      resolve(false);
     });
-    child.stdin?.end(text2, "utf8");
+    mine.on("close", (code) => {
+      clearTimeout(timer);
+      resolve(code === 0 && !stopped);
+    });
+    if (input2 !== void 0) {
+      mine.stdin?.on("error", () => {
+      });
+      mine.stdin?.end(input2, "utf8");
+    }
   });
+  const play = (file2) => {
+    if (platform === "win32") return step("powershell.exe", [...PS_ARGS, WINDOWS_PLAY], void 0, { ...process.env, CD_AUDIO: file2 });
+    if (platform === "darwin") return step("/usr/bin/afplay", [file2], void 0);
+    return Promise.resolve(false);
+  };
+  const neural = async (v) => {
+    const file2 = join3(tmpdir(), `command-deck-${randomUUID4()}.mp3`);
+    try {
+      const made = await step(v.python, ["-m", "edge_tts", "--voice", v.name, ...rateArgs(v.rate), "--file", "-", "--write-media", file2], text2, { ...process.env, PYTHONUTF8: "1" }, SYNTH_TIMEOUT_MS);
+      if (!made || !hasBytes(file2)) return false;
+      return await play(file2);
+    } finally {
+      rmSync2(file2, { force: true });
+    }
+  };
+  const system = () => {
+    if (platform === "win32") return step("powershell.exe", [...PS_ARGS, WINDOWS_VOICE], text2);
+    if (platform === "darwin") return step("/usr/bin/say", ["-f", "-"], text2);
+    return Promise.resolve(false);
+  };
+  const run = async () => {
+    if (voice && await neural(voice)) return true;
+    if (stopped) return false;
+    return system();
+  };
   return {
-    done,
+    done: run().catch(() => false),
     stop: () => {
       stopped = true;
       try {
@@ -25960,6 +26122,13 @@ function speak(text2) {
       }
     }
   };
+}
+function hasBytes(file2) {
+  try {
+    return statSync2(file2).size > 0;
+  } catch {
+    return false;
+  }
 }
 
 // src/plugin.ts
@@ -25970,6 +26139,7 @@ var deckId = manifest3.UUID.split(".").pop();
 var host = new DeckHost(join4(baseDir(), deckId), {
   run: runClaude,
   speak,
+  openDialog: (opts) => openDialog(opts, (message) => dist_default.logger.info(message)),
   openUrl: (url2) => void dist_default.system.openUrl(url2),
   openFile: openLocalFile,
   log: (message) => dist_default.logger.info(message)

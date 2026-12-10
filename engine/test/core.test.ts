@@ -3,7 +3,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { checkDue, isFresh, parseStatus } from "../src/core/checks.js";
 import { keyAt, parseDeck, toolProblem } from "../src/core/deck.js";
+import { dialogCommand, dialogDue, dialogTitle, DIALOG_DEBOUNCE_MS, focusCommand, focusScript } from "../src/core/dialog.js";
 import { keyFace } from "../src/core/faces.js";
+import { renderFace } from "../src/core/render.js";
 import { markDone, nextDue, openItems, parseRecurring, readChecklist, readRecurring } from "../src/core/lists.js";
 import { speakable } from "../src/core/speakable.js";
 
@@ -98,9 +100,64 @@ describe("deck file", () => {
 			const home = join(root, name);
 			const { deck, problems } = parseDeck(JSON.parse(readFileSync(join(home, "deck.json"), "utf8")));
 			expect(problems, name).toEqual([]);
-			const files = [...Object.values(deck!.keys).flatMap((k) => [k.run?.prompt, k.list?.file]), ...deck!.checks.map((c) => c.prompt)].filter((f): f is string => !!f);
+			const files = [...Object.values(deck!.keys).flatMap((k) => [k.run?.prompt, k.list?.file, k.talk?.brief]), ...deck!.checks.map((c) => c.prompt)].filter((f): f is string => !!f);
 			for (const f of files) expect(() => readFileSync(join(home, f), "utf8"), `${name}/${f}`).not.toThrow();
 		}
+	});
+});
+
+describe("talk keys", () => {
+	const deckWith = (key: Record<string, unknown>, extra: Record<string, unknown> = {}) => parseDeck({ name: "L", rows: [["talk"]], keys: { talk: { label: "Talk", ...key } }, ...extra });
+
+	it("a talk key names a brief inside the deck folder and nothing else", () => {
+		expect(deckWith({ talk: { brief: "prompts/secretary.md" } }).deck?.keys.talk?.talk).toEqual({ brief: "prompts/secretary.md" });
+		expect(deckWith({ talk: { brief: "../secretary.md" } }).problems.join()).toContain("brief must be a file inside the deck folder");
+		expect(deckWith({ talk: { brief: "C:/Users/x/secret.md" } }).problems.join()).toContain("brief must be a file inside the deck folder");
+		expect(deckWith({ talk: { brief: "p.md" }, open: "https://example.com" }).problems.join()).toContain("cannot also have open, list or run");
+		expect(deckWith({ talk: { brief: "p.md" }, run: { prompt: "p.md", tools: [] } }).problems.join()).toContain("cannot also have open, list or run");
+	});
+
+	it("the dialog command carries Claude's path and nothing that grants it anything", () => {
+		const win = dialogCommand("C:/bin/claude.exe", "C:/deck/talk", "Talk - Life", "win32");
+		expect(win).toEqual({ cmd: "wt.exe", args: ["-w", "new", "new-tab", "-d", "C:/deck/talk", "--title", "Talk - Life", "--suppressApplicationTitle", "C:/bin/claude.exe"] });
+		const mac = dialogCommand("/usr/local/bin/claude", "/Users/a b/Library/Application Support/command-deck/life/talk", "Talk - Life", "darwin");
+		expect(mac?.cmd).toBe("/usr/bin/osascript");
+		expect(mac?.args[1]).toBe('tell application "Terminal" to do script "cd " & quoted form of "/Users/a b/Library/Application Support/command-deck/life/talk" & " && " & quoted form of "/usr/local/bin/claude"');
+		for (const c of [win, mac]) expect(c!.args.join(" ")).not.toMatch(/permission|allowedTools|dangerously|\s-p\s/i);
+		// A quote in a path cannot end the AppleScript string early.
+		expect(dialogCommand('/x/cl"aude', "/d", "Talk", "darwin")?.args[1]).toContain('quoted form of "/x/cl\\"aude"');
+		expect(dialogCommand("claude", "/d", "Talk", "linux")).toBeUndefined();
+		expect(dialogCommand(" ", "C:/deck/talk", "Talk", "win32")).toBeUndefined();
+	});
+
+	it("the window title is plain, and the script that finds it cannot be bent by a deck name", () => {
+		expect(dialogTitle("Life")).toBe("Talk - Life");
+		expect(dialogTitle("Bob's 'deck'; rm")).toBe("Talk - Bob s deck rm");
+		expect(dialogTitle("  ")).toBe("Talk");
+		expect(focusScript("Talk - Life", 20)).toContain("foreach ($i in 1..20) { $h = [CD.Win]::FindWindow([IntPtr]::Zero, 'Talk - Life')");
+		expect(focusScript("x'; evil", 2)).toContain("FindWindow([IntPtr]::Zero, 'x  evil')");
+		expect(focusScript("Talk", 2)).toContain("if ($h -eq [IntPtr]::Zero) { exit 1 }");
+		expect(Buffer.from(focusCommand("win32", "Talk - Life", 2)?.args.at(-1) ?? "", "base64").toString("utf16le")).toBe(focusScript("Talk - Life", 2));
+		expect(focusCommand("darwin", "Talk", 2)).toBeUndefined();
+	});
+
+	it("a double tap is one dialog", () => {
+		expect(dialogDue(0, 10_000)).toBe(true);
+		expect(dialogDue(10_000, 10_000 + DIALOG_DEBOUNCE_MS - 1)).toBe(false);
+	});
+
+	it("a talk key shows a microphone", () => {
+		const svg = renderFace({ look: "quiet", label: "Talk", sub: "to Claude", icon: "mic" });
+		expect(svg).toContain('rx="10"');
+		expect(svg).not.toContain("stroke-dasharray");
+	});
+
+	it("a deck may name a neural voice, and a malformed one stops the deck loading", () => {
+		const ok = deckWith({ talk: { brief: "p.md" } }, { voice: { python: "C:/v/python.exe", name: "fr-CA-SylvieNeural", rate: "-8%" } });
+		expect(ok.deck?.voice).toEqual({ python: "C:/v/python.exe", name: "fr-CA-SylvieNeural", rate: "-8%" });
+		expect(deckWith({ talk: { brief: "p.md" } }).deck?.voice).toBeUndefined();
+		expect(deckWith({ talk: { brief: "p.md" } }, { voice: { python: "p", name: "Sylvie --file x" } }).problems.join()).toContain("voice:");
+		expect(deckWith({ talk: { brief: "p.md" } }, { voice: { python: "p", name: "fr-CA-SylvieNeural", rate: "slow" } }).problems.join()).toContain("rate must look like");
 	});
 });
 

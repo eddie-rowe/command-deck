@@ -7,7 +7,7 @@ import { renderFace, toDataUrl } from "./core/render.js";
 import type { Face } from "./core/types.js";
 import { DeckHost } from "./host/host.js";
 import { runClaude } from "./host/launcher.js";
-import { baseDir, openLocalFile, speak } from "./host/system.js";
+import { baseDir, openDialog, openLocalFile, speak } from "./host/system.js";
 
 /**
  * Stream Deck glue. One action type fills every key; a key's position on the device
@@ -28,6 +28,7 @@ const deckId = manifest.UUID.split(".").pop()!;
 const host = new DeckHost(join(baseDir(), deckId), {
 	run: runClaude,
 	speak,
+	openDialog: (opts) => openDialog(opts, (message) => streamDeck.logger.info(message)),
 	openUrl: (url) => void streamDeck.system.openUrl(url),
 	openFile: openLocalFile,
 	log: (message) => streamDeck.logger.info(message),

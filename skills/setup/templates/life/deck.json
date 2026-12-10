@@ -26,7 +26,7 @@
       "",
       "",
       "",
-      ""
+      "talk"
     ]
   ],
   "keys": {
@@ -127,6 +127,12 @@
         "file": "lists/health.md",
         "kind": "recurring",
         "warnDays": 7
+      }
+    },
+    "talk": {
+      "label": "Talk",
+      "talk": {
+        "brief": "prompts/secretary.md"
       }
     }
   },

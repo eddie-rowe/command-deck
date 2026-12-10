@@ -26,7 +26,7 @@
       "",
       "",
       "",
-      ""
+      "talk"
     ]
   ],
   "keys": {
@@ -118,6 +118,12 @@
           "mcp__claude_ai_Google_Calendar__list_events",
           "mcp__claude_ai_Google_Calendar__list_calendars"
         ]
+      }
+    },
+    "talk": {
+      "label": "Talk",
+      "talk": {
+        "brief": "prompts/secretary.md"
       }
     }
   },

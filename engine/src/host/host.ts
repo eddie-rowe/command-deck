@@ -1,18 +1,20 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkDue, parseStatus, type KeyStatus } from "../core/checks.js";
-import { keyAt, parseDeck, type CheckConfig, type Deck, type KeyConfig } from "../core/deck.js";
+import { keyAt, parseDeck, type CheckConfig, type Deck, type KeyConfig, type Voice } from "../core/deck.js";
+import { dialogDue, dialogTitle } from "../core/dialog.js";
 import { brokenFace, keyFace, type KeyState } from "../core/faces.js";
 import { markDone, readChecklist, readRecurring, type Reading } from "../core/lists.js";
 import { speakable } from "../core/speakable.js";
 import type { Face } from "../core/types.js";
 import type { Run, RunOptions } from "./launcher.js";
-import type { Speech } from "./system.js";
+import type { DialogOptions, Speech } from "./system.js";
 
 /**
  * Everything a deck does, behind the three gestures: tap looks, hold arms, tap fires.
  *
- *   tap    opens something: an unread report, the key's page, its list. Changes nothing.
+ *   tap    opens something: an unread report, the key's page, its list, or on a talk
+ *          key a window to talk to Claude in. Changes nothing.
  *   fire   starts the key's run, stops it if it is running, or ticks off the top
  *          item of a recurring list.
  *
@@ -21,7 +23,9 @@ import type { Speech } from "./system.js";
  */
 export interface Deps {
 	run(opts: RunOptions): Run;
-	speak(text: string): Speech;
+	speak(text: string, voice?: Voice): Speech;
+	/** Bring the deck's dialog window forward, or open one. */
+	openDialog(opts: DialogOptions): void;
 	openUrl(url: string): void;
 	openFile(path: string): void;
 	log(message: string): void;
@@ -58,6 +62,7 @@ export class DeckHost {
 	private checkRunning = new Set<string>();
 	private speech: { key: string; s: Speech } | undefined;
 	private deckStamp = "";
+	private dialogAtMs = 0;
 
 	constructor(
 		readonly home: string,
@@ -232,9 +237,32 @@ export class DeckHost {
 			st.unread = false;
 			return this.deps.openFile(st.reportPath);
 		}
+		if (key.talk) return this.openTalk(id, key.talk.brief);
 		if (key.open) return /^https?:\/\//i.test(key.open) ? this.deps.openUrl(key.open) : this.deps.openFile(join(this.home, key.open));
 		if (key.list) return this.deps.openFile(join(this.home, key.list.file));
 		if (st.reportPath) this.deps.openFile(st.reportPath);
+	}
+
+	/**
+	 * Open the dialog: a terminal running Claude in the deck's own `talk` folder, with the
+	 * key's brief written there as CLAUDE.md. The deck gives Claude nothing else: no prompt,
+	 * no permissions. The owner types or speaks, and Claude asks them there before it acts.
+	 */
+	private openTalk(id: string, briefFile: string): void {
+		const deck = this.deck;
+		const nowMs = Date.now();
+		if (!deck || !dialogDue(this.dialogAtMs, nowMs)) return;
+		this.dialogAtMs = nowMs;
+		try {
+			const brief = readFileSync(join(this.home, briefFile), "utf8");
+			const dir = join(this.home, "talk");
+			mkdirSync(dir, { recursive: true });
+			writeFileSync(join(dir, "CLAUDE.md"), brief);
+			this.deps.openDialog({ claudePath: deck.claudePath, dir, title: dialogTitle(deck.name) });
+		} catch (err) {
+			this.state(id).failedAt = nowMs;
+			this.deps.log(`talk: could not open the dialog (${briefFile}): ${String(err)}`);
+		}
 	}
 
 	/** What a hold would arm on this key, as the words to show, or undefined when there is nothing to arm. */
@@ -310,7 +338,7 @@ export class DeckHost {
 		const text = speakable(report);
 		if (!text) return;
 		this.speech?.s.stop();
-		const s = this.deps.speak(text);
+		const s = this.deps.speak(text, this.deck?.voice);
 		this.speech = { key: id, s };
 		const st = this.state(id);
 		st.speaking = true;
