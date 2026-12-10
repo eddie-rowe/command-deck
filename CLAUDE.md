@@ -49,6 +49,8 @@ Working, and how it was checked (Windows 11, Stream Deck 7, 6 Dec 2026):
 - The Life template's Today briefing, same way, finished in 18 seconds with a saved report and 53 words to speak.
 - `install.mjs` installed the Life deck on Eddie's machine: template copied, plugin passed `streamdeck validate`, a 15-key "Life" profile written while Stream Deck was closed (`StreamDeck.exe --quit`, then `--runinbk`). After the restart the plugin process was running, no `problems.txt`, and its first check had started.
 
+- 9 Dec 2026: the Life template gained a Health key (recurring list, examples for dentist, doctor, therapy) and bill examples for mortgage, electricity and gas. Tests pass (28); `claude plugin validate .` passes with one warning (no icon, which only matters for a public directory listing).
+
 Not yet verified:
 
 - What the Life keys actually show on the device, any press on them, and the voice (nobody has looked yet).
@@ -68,3 +70,5 @@ Things the next session should know:
 1. A first run on a Mac, start to finish, fixing what it finds.
 2. Decide whether approve/deny and live-session keys belong here (they need Claude Code hooks).
 3. Icons: the plugin still uses placeholder images.
+4. Port from Factory Deck (`eddie-rowe/claude-stream-deck`), which Eddie uses daily and likes: the Talk key (tap opens a terminal with Claude briefed as a secretary; needs rules 2 and 5 reworded, since the deck would open a window where the owner can act), the neural voice with a rate setting and Windows-voice fallback, and the Changed key. The in-session face needs Claude Code hooks (see item 2).
+5. Sharing: both repos are private. A person needs to be added as a collaborator on this repo (or the repo made public) before `/plugin marketplace add eddie-rowe/command-deck` works for them.

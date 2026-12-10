@@ -8,7 +8,7 @@ Turn an Elgato Stream Deck into a personal command center. Each key is a status,
 
 A deck never sends, posts, pays, books or deletes. It reads and reports.
 
-This is a Claude Code plugin. Its one skill, `setup`, interviews you, writes your deck and installs it. Templates are included for a **life** deck (email, calendar, groceries, chores, bills), a **work** deck and a **side-project** deck. You can have several decks, each on its own Stream Deck profile.
+This is a Claude Code plugin. Its one skill, `setup`, interviews you, writes your deck and installs it. Templates are included for a **life** deck (email, calendar, groceries, chores, bills such as mortgage, gas and electricity, and health appointments such as doctor, dentist and therapy), a **work** deck and a **side-project** deck. You can have several decks, each on its own Stream Deck profile.
 
 ## You need
 
@@ -24,7 +24,7 @@ Nothing else. Stream Deck ships the Node the installer uses.
 In Claude Code:
 
 ```
-/plugin marketplace add <owner>/command-deck
+/plugin marketplace add eddie-rowe/command-deck
 /plugin install command-deck@command-deck
 ```
 
