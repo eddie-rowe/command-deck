@@ -54,7 +54,7 @@ problems.txt    present only while deck.json has a problem
 | `activeHours` | `[from, until]` local hours. Checks do not run outside them. Default `[7, 22]`. |
 | `rows` | Key ids by position, top row first. `""` is a blank key. One inner list per device row. |
 | `keys` | Each key has a `label` (12 characters at most) and any of `open`, `list`, `run`, or `talk` on its own. |
-| `voice` | Optional neural voice for spoken reports: `{ "python": "<full path>", "name": "en-US-AvaMultilingualNeural", "rate": "-8%" }`. See "The voice". |
+| `voice` | Optional neural voice for spoken reports: `{ "python": "<full path>", "name": "en-IE-EmilyNeural" }`, with an optional `"rate": "-8%"`. See "The voice". |
 | `checks` | Scheduled read-only runs that set the status of the keys they name. |
 
 Device sizes: Mini 3 across by 2 down, Neo 4 by 2, MK.2 and Original 5 by 3, XL 8 by 4, Plus 4 by 2 (dials are not used).
@@ -115,7 +115,7 @@ python -m venv <base>/voice/venv
 <that python> -m edge_tts --list-voices
 ```
 
-`<base>` is the folder that holds the deck homes. Then set `voice.python` to that Python's full path and `voice.name` to a voice. Voices whose names contain `Multilingual` (for example `en-US-AvaMultilingualNeural`) are the clearest. A voice from another language reads English with that accent, which can be hard to follow; `rate` (for example `"-8%"`) slows it down. Play the owner two or three samples and let them choose.
+`<base>` is the folder that holds the deck homes. Then set `voice.python` to that Python's full path and `voice.name` to a voice. Good ones to start with, all native English and easy to listen to: `en-IE-EmilyNeural` (Irish), `en-US-AvaMultilingualNeural` and `en-US-EmmaMultilingualNeural` (American), `en-GB-SoniaNeural` (British), `en-AU-NatashaNeural` (Australian). A voice from another language reads English with that language's sounds, which is charming for a sentence and tiring for a briefing; `rate` (for example `"-8%"`) slows one down but does not fix it. Play the owner three or four samples, each saying its own letter, and let them choose.
 
 ## List files
 

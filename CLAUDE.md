@@ -67,7 +67,7 @@ Things the next session should know:
 - Eddie's Life deck lives in `%LOCALAPPDATA%\command-deck\life`. Its lists hold only the template's examples; he has not been interviewed about them yet.
 - Runs fire the owner's user-level Claude Code hooks. Factory Deck (`C:\repos\claude-stream-deck`) ignores them by their `command-deck/<id>/work` folder.
 - Build with Stream Deck's Node first on PATH (`%APPDATA%\Elgato\StreamDeck\NodeJS\24.22.1`); after `npm install` run `npm install --no-save @rolldown/binding-win32-x64-msvc@1.3.4`.
-- On 9 Dec 2026 Eddie's Life deck (`%LOCALAPPDATA%\command-deck\life`) got the new plugin build, a Health key, a Talk key and `voice` set to `fr-CA-SylvieNeural` at `-8%` (his pick on Factory Deck; it shares Factory Deck's Python environment under `%LOCALAPPDATA%\factory-deck\voice\venv`). Its `deck.json` loads with no problems under the new engine. The Life plugin process was not running at the time, so none of this has been seen or pressed.
+- On 9 Dec 2026 Eddie's Life deck (`%LOCALAPPDATA%\command-deck\life`) got the new plugin build, a Health key, a Talk key and `voice`, now `en-IE-EmilyNeural` (his pick on 9 Dec after finding the French-accented Sylvie abrasive; it shares Factory Deck's Python environment under `%LOCALAPPDATA%\factory-deck\voice\venv`). Its `deck.json` loads with no problems under the new engine. The Life plugin process was not running at the time, so none of this has been seen or pressed.
 - Hosted as the private GitHub repo `eddie-rowe/command-deck` since 2026-12-06. Anyone it is shared with needs access to that repo before `/plugin marketplace add` will work.
 
 ## Open work
