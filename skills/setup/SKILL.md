@@ -22,7 +22,7 @@ Read `reference.md` in this folder before writing or editing a `deck.json`, and 
 The engine enforces these. Do not look for ways past them, and say no if asked to.
 
 1. **A deck reads and reports. It never sends, posts, pays, books, deletes or edits.** `deck.json` may name read-only tools only; the engine refuses anything else and the whole deck stops loading. The Talk key is not a way round this: it opens an ordinary Claude session where the owner is in charge, and the deck passes it nothing but a brief. Never add a prompt, a permission mode or allowed tools to that command.
-2. **Tap never changes anything.** Running takes hold, release, tap.
+2. **Tap never changes anything, and neither does a double tap.** Tap tells (one spoken sentence), two quick taps go there (open the page, list or report), and running anything takes hold, release, tap. Keep to this on every key; see principle 9.
 3. **Keys show counts and times, never content.** No names, subject lines or amounts on a key.
 4. **Unknown is shown as "?"**, never as zero or green.
 5. **Never put a password, API key or token in a deck's folder.** Runs use the owner's signed-in Claude Code and its connectors.
@@ -59,6 +59,8 @@ Pick a short id (`life`, `work`, `acme`). Then, with Stream Deck's Node:
 ```
 node scripts/install.mjs --id <id> --name "<Name>" --template <life|work|side-project> --dry-run
 ```
+
+**Run the installer in the owner's own terminal, not through a sandboxed or packaged tool.** The Claude desktop app on Windows keeps a private copy of `%LOCALAPPDATA%`: a deck home created from inside it exists only for the app, and Stream Deck then reports "no deck.json". If you are in that app, use its terminal panel, and afterwards confirm from that terminal that `deck.json` is in the deck home.
 
 Read the output, then run it again without `--dry-run`. This copies the template into the deck's home (never over existing files) and installs the plugin. The output names the deck's home folder.
 
@@ -99,7 +101,8 @@ You cannot see the device. Ask the owner what specific keys show, naming each by
 
 ### 7. Tell them how to live with it
 
-- Lists are plain text files; tap a list key to open it.
+- Tap any key to hear why it looks the way it does. Tap it twice quickly to open its page, list or report.
+- Lists are plain text files; double tap a list key to open it.
 - To change a key, edit `deck.json`; the deck reloads on its own. Or tap Talk and ask.
 - To speak to Claude instead of typing, type `/voice` once in the Talk window, then hold Space. The audio goes to Anthropic to be transcribed.
 - For another deck (work, a project, a second person), run this setup again with a new id. Each deck is its own Stream Deck profile.

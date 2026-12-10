@@ -25101,10 +25101,17 @@ function blinkOn(now, halfPeriodMs = 500) {
 var HOLD_MS = 600;
 var HOLD_MAX_MS = 3e3;
 var ARM_TIMEOUT_MS = 5e3;
+var DOUBLE_MS = 450;
 var Grammar = class {
+  /** `listens`: whether a second quick tap on this key means "go there". Asked at press time, since a deck can change. */
+  constructor(listens = () => false) {
+    this.listens = listens;
+  }
+  listens;
   downAt = /* @__PURE__ */ new Map();
   armedKey;
   armedAt = 0;
+  lastTap;
   get armed() {
     return this.armedKey;
   }
@@ -25117,6 +25124,8 @@ var Grammar = class {
     if (down === void 0) return { kind: "none" };
     const held = now - down;
     if (held > HOLD_MAX_MS) return { kind: "none" };
+    const before = this.lastTap;
+    this.lastTap = void 0;
     this.expire(now);
     if (this.armedKey !== void 0) {
       const was = this.armedKey;
@@ -25129,6 +25138,8 @@ var Grammar = class {
       this.armedAt = now;
       return { kind: "arm", key };
     }
+    if (before?.key === key && this.listens(key) && down - before.at <= DOUBLE_MS) return { kind: "double", key };
+    this.lastTap = { key, at: now };
     return { kind: "tap", key };
   }
   /** Call on every tick. Returns the key that just timed out of its armed state. */
@@ -25437,11 +25448,23 @@ function parseDeck(raw) {
   let voice;
   if (raw.voice !== void 0) {
     const v = raw.voice;
-    if (!isObj(v) || typeof v.python !== "string" || !v.python.trim() || typeof v.name !== "string" || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$/.test(v.name)) {
-      problems.push('voice: needs python (the full path of a Python with edge-tts installed) and name (a voice such as "en-US-AvaMultilingualNeural")');
+    const text2 = (x) => typeof x === "string" && x.trim() !== "";
+    const local = isObj(v) && (v.piper !== void 0 || v.model !== void 0);
+    const cloud = isObj(v) && (v.python !== void 0 || v.name !== void 0);
+    if (!isObj(v) || !local && !cloud) {
+      problems.push("voice: needs piper and model (a local voice), or python and name (a cloud voice), or both");
+    } else if (local && (!text2(v.piper) || !text2(v.model) || !/\.onnx$/i.test(v.model))) {
+      problems.push("voice: a local voice needs piper (the full path of the Piper program) and model (the full path of a .onnx voice file)");
+    } else if (cloud && (!text2(v.python) || typeof v.name !== "string" || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$/.test(v.name))) {
+      problems.push('voice: a cloud voice needs python (the full path of a Python with edge-tts installed) and name (a voice such as "en-IE-EmilyNeural")');
     } else if (v.rate !== void 0 && (typeof v.rate !== "string" || !/^[+-]\d{1,2}%$/.test(v.rate))) {
       problems.push('voice: rate must look like "-8%" or "+5%"');
-    } else voice = { python: v.python, name: v.name, rate: v.rate };
+    } else {
+      voice = {};
+      if (local) Object.assign(voice, { piper: v.piper, model: v.model });
+      if (cloud) Object.assign(voice, { python: v.python, name: v.name });
+      if (v.rate !== void 0) voice.rate = v.rate;
+    }
   }
   if (problems.length > 0) return { problems };
   return { deck: { name, claudePath, rows, keys, checks, activeHours, checkModel, voice }, problems };
@@ -25528,7 +25551,7 @@ var EARLY_DAYS = 7;
 var DAY_MS = 864e5;
 var toMs = (date5) => Date.parse(`${date5}T00:00:00Z`);
 var fromMs = (ms) => new Date(ms).toISOString().slice(0, 10);
-var addDays = (date5, days) => fromMs(toMs(date5) + days * DAY_MS);
+var addDays = (date5, days2) => fromMs(toMs(date5) + days2 * DAY_MS);
 var daysBetween = (from, to) => Math.round((toMs(to) - toMs(from)) / DAY_MS);
 var isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(toMs(s));
 var bullet = /^ {0,3}[-*]\s+(?:\[( |x|X)\]\s*)?(.+?)\s*$/;
@@ -25634,6 +25657,63 @@ function speakable(report, maxChars = MAX_SPOKEN_CHARS) {
   const cut = text2.slice(0, maxChars);
   const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
   return `${cut.slice(0, end > 0 ? end + 1 : maxChars)} The rest is in the report.`;
+}
+
+// src/core/tell.ts
+var STATE2 = {
+  quiet: "is quiet",
+  running: "is busy",
+  ok: "is green",
+  waiting: "is amber, your move",
+  act: "is amber, and needs you now",
+  failed: "is red",
+  unknown: "has no fresh reading"
+};
+function subForVoice(sub) {
+  return sub.replace(/\s*·\s*/g, ", ").replace(/\b1([mhdw])\b/g, (_, u) => `1 ${UNIT[u]}`).replace(/\b(\d+)([mhdw])\b/g, (_, n, u) => `${n} ${UNIT[u]}s`).replace(/^next (\d+ days?)$/, "next one due in $1").replace(/^(?!next one due)(.+) (\d+ days?)$/, "$1 is due in $2").replace(/^(\d+) due$/, "$1 are due").replace(/^(.+) late$/, "$1 is late").replace(/^(?!\d+ are due)(.+) due$/, "$1 is due");
+}
+var UNIT = { m: "minute", h: "hour", d: "day", w: "week" };
+function keySentence(face) {
+  if (!face.label) return "";
+  const detail = face.sub ? subForVoice(face.sub).trim() : "";
+  return `${face.label} ${STATE2[face.look]}${detail ? `: ${detail}` : ""}.`;
+}
+var days = (count) => count === 0 ? "today" : count === 1 ? "in 1 day" : `in ${count} days`;
+var ago = (ms) => subForVoice(age(ms));
+function tellKey(cfg, st, face, nowMs, today, listText) {
+  const label = cfg.label;
+  if (st.speaking) return "";
+  if (st.runningSince !== void 0) return `${label} has been working for ${ago(nowMs - st.runningSince)}. Hold and tap to stop it.`;
+  if (st.unread) return `A new ${label} report is ready. Double tap opens it.`;
+  if (st.failedAt !== void 0 && nowMs - st.failedAt < FAILED_SHOW_MS) return `The last ${label} run failed ${ago(nowMs - st.failedAt)} ago and saved nothing. Hold and tap to try again.`;
+  if (cfg.list) {
+    if (listText === void 0) return `The ${label} list could not be read, so this is unknown. Its file may be missing.`;
+    if (cfg.list.kind === "checklist") {
+      const items = openItems(listText);
+      if (items.length === 0) return `The ${label} list is empty.`;
+      return `${items.length === 1 ? "1 thing is" : `${items.length} things are`} on ${label}. The first is: ${items[0]}. Double tap opens the list.`;
+    }
+    const due = parseRecurring(listText).map((item) => ({ name: item.name, date: nextDue(item, today) })).filter((d) => d.date !== void 0).map((d) => ({ name: d.name, days: daysBetween(today, d.date) })).sort((a, b) => a.days - b.days);
+    const [first, second] = due;
+    if (!first) return `Nothing on ${label} has a date.`;
+    const then = second ? ` After that, ${second.name} ${second.days <= 0 ? "is also due" : days(second.days)}.` : "";
+    if (first.days < 0) return `${first.name} is ${-first.days === 1 ? "1 day" : `${-first.days} days`} late.${then} Hold and tap once it is done.`;
+    if (first.days <= cfg.list.warnDays) return `${first.name} is due ${days(first.days)}.${then} Hold and tap once it is done.`;
+    return `Nothing on ${label} is due soon. The next is ${first.name}, ${days(first.days)}.`;
+  }
+  if (st.check) {
+    const { status, atMs, everyMinutes } = st.check;
+    if (!status || atMs === void 0) return `${label} is being checked for the first time. Give it a minute.`;
+    if (!isFresh(atMs, everyMinutes, nowMs)) return `${label} was last checked ${ago(nowMs - atMs)} ago. That is too old to trust, so treat it as unknown.`;
+    const what = status.sub ? subForVoice(status.sub) : status.look === "ok" ? "nothing needs you" : "something needs you";
+    return `${label}: ${what}, as of ${ago(nowMs - atMs)} ago.${status.look === "ok" || status.look === "quiet" ? "" : " Double tap opens it."}${cfg.run ? " Hold and tap for a full report." : ""}`;
+  }
+  if (cfg.run) {
+    if (st.reportAt === void 0) return `${label} has not been run yet. Hold and tap to run it. It reads, and changes nothing.`;
+    return `The last ${label} report is ${ago(nowMs - st.reportAt)} old. Double tap opens it. Hold and tap for a fresh one.`;
+  }
+  if (cfg.open) return `${label} opens on a double tap.`;
+  return keySentence(face);
 }
 
 // src/host/host.ts
@@ -25809,8 +25889,32 @@ ${extra}`;
     this.speech.s.stop();
     return true;
   }
-  tap(id) {
+  /** Whether two quick taps mean something on this key. A talk key has one thing to do, on one tap. */
+  listens(id) {
+    const key = this.deck?.keys[id];
+    return !!key && !key.talk;
+  }
+  tap(id, now = /* @__PURE__ */ new Date()) {
     if (this.hush()) return;
+    const key = this.deck?.keys[id];
+    if (!key) return;
+    if (key.talk) return this.openTalk(id, key.talk.brief);
+    let listText;
+    if (key.list) {
+      try {
+        listText = readFileSync2(join2(this.home, key.list.file), "utf8");
+      } catch {
+      }
+    }
+    this.speakNow(id, tellKey(key, this.state(id), this.face(id, now), now.getTime(), localDay(now), listText));
+  }
+  /** Two quick taps: go to where the key's item is read or acted on. */
+  double(id) {
+    if (this.speech) {
+      this.speech.s.stop();
+      this.state(this.speech.key).speaking = false;
+      this.speech = void 0;
+    }
     const key = this.deck?.keys[id];
     if (!key) return;
     const st = this.state(id);
@@ -25912,7 +26016,9 @@ ${extra}`;
     });
   }
   say(id, report) {
-    const text2 = speakable(report);
+    this.speakNow(id, speakable(report));
+  }
+  speakNow(id, text2) {
     if (!text2) return;
     this.speech?.s.stop();
     const s = this.deps.speak(text2, this.deck?.voice);
@@ -26037,7 +26143,9 @@ function openDialog(o, onProblem, platform = process.platform) {
     start();
   }
 }
-var SYNTH_TIMEOUT_MS = 3e4;
+var SYNTH_TIMEOUT_MS = 1e4;
+var SYNTH_TRIES = 2;
+var LOCAL_TIMEOUT_MS = 2e4;
 var PS_ARGS = ["-NoProfile", "-NonInteractive", "-Command"];
 var WINDOWS_VOICE = [
   "[Console]::InputEncoding = [Text.Encoding]::UTF8",
@@ -26060,25 +26168,30 @@ var WINDOWS_PLAY = [
 function rateArgs(rate) {
   return rate && /^[+-]\d{1,2}%$/.test(rate) ? [`--rate=${rate}`] : [];
 }
-function speak(text2, voice, platform = process.platform) {
+function speak(text2, voice, platform = process.platform, note = () => {
+}) {
   let child;
   let stopped = false;
-  const step = (cmd, args, input2, env, timeoutMs) => new Promise((resolve) => {
+  const step = (name, cmd, args, input2, env, timeoutMs) => new Promise((resolve) => {
     if (stopped) return resolve(false);
+    const began = Date.now();
     let timer;
     try {
       child = spawn2(cmd, args, { windowsHide: true, stdio: [input2 === void 0 ? "ignore" : "pipe", "ignore", "ignore"], env: env ?? process.env });
-    } catch {
+    } catch (err) {
+      note(`${name}: could not start (${String(err)})`);
       return resolve(false);
     }
     const mine = child;
-    if (timeoutMs) timer = setTimeout(() => mine.kill(), timeoutMs);
-    mine.on("error", () => {
+    if (timeoutMs) timer = setTimeout(() => killTree2(mine, platform), timeoutMs);
+    mine.on("error", (err) => {
       clearTimeout(timer);
+      note(`${name}: error ${String(err)}`);
       resolve(false);
     });
     mine.on("close", (code) => {
       clearTimeout(timer);
+      note(`${name}: exit ${code} after ${Date.now() - began} ms${stopped ? ", stopped by a key" : ""}`);
       resolve(code === 0 && !stopped);
     });
     if (input2 !== void 0) {
@@ -26088,27 +26201,46 @@ function speak(text2, voice, platform = process.platform) {
     }
   });
   const play = (file2) => {
-    if (platform === "win32") return step("powershell.exe", [...PS_ARGS, WINDOWS_PLAY], void 0, { ...process.env, CD_AUDIO: file2 });
-    if (platform === "darwin") return step("/usr/bin/afplay", [file2], void 0);
+    if (platform === "win32") return step("play audio", "powershell.exe", [...PS_ARGS, WINDOWS_PLAY], void 0, { ...process.env, CD_AUDIO: file2 });
+    if (platform === "darwin") return step("play audio", "/usr/bin/afplay", [file2], void 0);
     return Promise.resolve(false);
   };
-  const neural = async (v) => {
-    const file2 = join3(tmpdir(), `command-deck-${randomUUID4()}.mp3`);
+  const local = async (piper, model) => {
+    const file2 = join3(tmpdir(), `command-deck-${randomUUID4()}.wav`);
     try {
-      const made = await step(v.python, ["-m", "edge_tts", "--voice", v.name, ...rateArgs(v.rate), "--file", "-", "--write-media", file2], text2, { ...process.env, PYTHONUTF8: "1" }, SYNTH_TIMEOUT_MS);
-      if (!made || !hasBytes(file2)) return false;
-      return await play(file2);
+      const line = text2.replace(/\s*\r?\n\s*/g, " ").trim();
+      const made = await step("make audio", piper, ["--model", model, "--output_file", file2, "--sentence_silence", "0.35"], `${line}
+`, void 0, LOCAL_TIMEOUT_MS) && hasBytes(file2);
+      return made ? await play(file2) : false;
     } finally {
-      rmSync2(file2, { force: true });
+      remove(file2);
+    }
+  };
+  const cloud = async (python, name, rate) => {
+    const files = [];
+    try {
+      for (let i = 0; i < SYNTH_TRIES && !stopped; i++) {
+        const file2 = join3(tmpdir(), `command-deck-${randomUUID4()}.mp3`);
+        files.push(file2);
+        const made = await step("fetch audio", python, ["-m", "edge_tts", "--voice", name, ...rateArgs(rate), "--file", "-", "--write-media", file2], text2, { ...process.env, PYTHONUTF8: "1" }, SYNTH_TIMEOUT_MS) && hasBytes(file2);
+        if (made) return await play(file2);
+      }
+      return false;
+    } finally {
+      for (const file2 of files) remove(file2);
     }
   };
   const system = () => {
-    if (platform === "win32") return step("powershell.exe", [...PS_ARGS, WINDOWS_VOICE], text2);
-    if (platform === "darwin") return step("/usr/bin/say", ["-f", "-"], text2);
+    if (platform === "win32") return step("system voice", "powershell.exe", [...PS_ARGS, WINDOWS_VOICE], text2);
+    if (platform === "darwin") return step("system voice", "/usr/bin/say", ["-f", "-"], text2);
     return Promise.resolve(false);
   };
   const run = async () => {
-    if (voice && await neural(voice)) return true;
+    note(`start: ${text2.length} characters`);
+    const failed = (which) => (err) => (note(`${which} voice failed: ${String(err)}`), false);
+    if (voice?.piper && voice.model && await local(voice.piper, voice.model).catch(failed("local"))) return true;
+    if (stopped) return false;
+    if (voice?.python && voice.name && await cloud(voice.python, voice.name, voice.rate).catch(failed("cloud"))) return true;
     if (stopped) return false;
     return system();
   };
@@ -26116,12 +26248,29 @@ function speak(text2, voice, platform = process.platform) {
     done: run().catch(() => false),
     stop: () => {
       stopped = true;
-      try {
-        child?.kill();
-      } catch {
-      }
+      if (child) killTree2(child, platform);
     }
   };
+}
+function killTree2(child, platform) {
+  try {
+    if (platform === "win32" && child.pid !== void 0) {
+      spawn2("taskkill.exe", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
+    } else child.kill();
+  } catch {
+  }
+}
+function remove(file2) {
+  try {
+    rmSync2(file2, { force: true });
+  } catch {
+    setTimeout(() => {
+      try {
+        rmSync2(file2, { force: true });
+      } catch {
+      }
+    }, 5e3).unref();
+  }
 }
 function hasBytes(file2) {
   try {
@@ -26138,13 +26287,16 @@ var manifest3 = JSON.parse(readFileSync3(new URL("../manifest.json", import.meta
 var deckId = manifest3.UUID.split(".").pop();
 var host = new DeckHost(join4(baseDir(), deckId), {
   run: runClaude,
-  speak,
+  speak: (text2, voice) => speak(text2, voice, process.platform, (line) => dist_default.logger.info(`speech ${line}`)),
   openDialog: (opts) => openDialog(opts, (message) => dist_default.logger.info(message)),
   openUrl: (url2) => void dist_default.system.openUrl(url2),
   openFile: openLocalFile,
   log: (message) => dist_default.logger.info(message)
 });
-var grammar = new Grammar();
+var grammar = new Grammar((spot) => {
+  const id = idAt(spot);
+  return !!id && host.listens(id);
+});
 var budget = new UpdateBudget(Date.now());
 var visible = /* @__PURE__ */ new Map();
 var lastLook = /* @__PURE__ */ new Map();
@@ -26178,10 +26330,12 @@ var DeckKey = class extends (_a3 = SingletonAction) {
     if (!spot) return;
     const now = /* @__PURE__ */ new Date();
     const gesture = grammar.keyUp(spot, now.getTime());
-    if (gesture.kind === "tap" || gesture.kind === "arm" || gesture.kind === "fire") {
+    if (gesture.kind !== "none") dist_default.logger.info(`press ${gesture.key}: ${gesture.kind}`);
+    if (gesture.kind === "tap" || gesture.kind === "double" || gesture.kind === "arm" || gesture.kind === "fire") {
       const id = idAt(gesture.key);
       if (!id) grammar.disarm();
-      else if (gesture.kind === "tap") host.tap(id);
+      else if (gesture.kind === "tap") host.tap(id, now);
+      else if (gesture.kind === "double") host.double(id);
       else if (gesture.kind === "fire") host.fire(id, now);
       else if (!host.armSub(id)) {
         grammar.disarm();

@@ -34,13 +34,22 @@ export interface TalkConfig {
 	brief: string;
 }
 
-/** A neural voice for spoken reports. The text is sent to Microsoft's read-aloud service. */
+/**
+ * The voice for what the deck says aloud. `piper` and `model` name a local voice that
+ * runs on this machine. `python` and `name` name a cloud voice: the text is sent to
+ * Microsoft's read-aloud service. With both, the local one reads and the cloud one is
+ * the spare.
+ */
 export interface Voice {
-	/** A Python that has the edge-tts package installed. */
-	python: string;
-	/** An edge-tts voice name, e.g. "en-US-AvaMultilingualNeural". */
-	name: string;
-	/** Speed against the voice's normal pace, e.g. "-8%". */
+	/** Local voice: the full path of the Piper program. */
+	piper?: string;
+	/** Local voice: the full path of a Piper voice file (.onnx, with its .onnx.json beside it). */
+	model?: string;
+	/** Cloud voice: the full path of a Python with edge-tts installed. */
+	python?: string;
+	/** Cloud voice: an edge-tts voice name, e.g. "en-IE-EmilyNeural". */
+	name?: string;
+	/** Cloud voice: speed against the voice's normal pace, e.g. "-8%". */
 	rate?: string;
 }
 
@@ -259,11 +268,23 @@ export function parseDeck(raw: unknown): { deck?: Deck; problems: string[] } {
 	let voice: Voice | undefined;
 	if (raw.voice !== undefined) {
 		const v = raw.voice;
-		if (!isObj(v) || typeof v.python !== "string" || !v.python.trim() || typeof v.name !== "string" || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$/.test(v.name)) {
-			problems.push('voice: needs python (the full path of a Python with edge-tts installed) and name (a voice such as "en-US-AvaMultilingualNeural")');
+		const text = (x: unknown): x is string => typeof x === "string" && x.trim() !== "";
+		const local = isObj(v) && (v.piper !== undefined || v.model !== undefined);
+		const cloud = isObj(v) && (v.python !== undefined || v.name !== undefined);
+		if (!isObj(v) || (!local && !cloud)) {
+			problems.push("voice: needs piper and model (a local voice), or python and name (a cloud voice), or both");
+		} else if (local && (!text(v.piper) || !text(v.model) || !/\.onnx$/i.test(v.model))) {
+			problems.push("voice: a local voice needs piper (the full path of the Piper program) and model (the full path of a .onnx voice file)");
+		} else if (cloud && (!text(v.python) || typeof v.name !== "string" || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{2,40}Neural$/.test(v.name))) {
+			problems.push('voice: a cloud voice needs python (the full path of a Python with edge-tts installed) and name (a voice such as "en-IE-EmilyNeural")');
 		} else if (v.rate !== undefined && (typeof v.rate !== "string" || !/^[+-]\d{1,2}%$/.test(v.rate))) {
 			problems.push('voice: rate must look like "-8%" or "+5%"');
-		} else voice = { python: v.python, name: v.name, rate: v.rate as string | undefined };
+		} else {
+			voice = {};
+			if (local) Object.assign(voice, { piper: v.piper, model: v.model });
+			if (cloud) Object.assign(voice, { python: v.python, name: v.name });
+			if (v.rate !== undefined) voice.rate = v.rate as string;
+		}
 	}
 
 	if (problems.length > 0) return { problems };

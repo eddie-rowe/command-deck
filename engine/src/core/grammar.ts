@@ -1,21 +1,26 @@
 /**
  * One press grammar for the whole deck:
  *
- *   tap                      -> look (open, select). Never changes anything.
+ *   tap                      -> tell: the key says, in a sentence, why it looks the way
+ *                               it does. Never changes anything.
+ *   two taps within 0.45 s   -> go: open the place where the key's top item is read or
+ *                               acted on. It navigates and changes nothing.
  *   hold 0.6 s, release      -> arm. The key shows "tap to run".
- *   tap the armed key        -> fire.
+ *   tap the armed key        -> fire: the slow work (a run, a fetch, a spoken piece).
  *   any other key, or 5 s    -> disarm. The other key's own action is swallowed.
  *   hold longer than 3 s     -> ignored (a mug, a cat, a sleeve).
  *
- * Approve and Deny are the one exception: their tap is the effect, because a
- * blocked agent is waiting. They are guarded elsewhere (see approvals.ts).
+ * The first tap of a double acts at once; nothing is held back. That is safe because a
+ * tap only speaks, and the second tap cuts the sentence short.
  */
 export const HOLD_MS = 600;
 export const HOLD_MAX_MS = 3000;
 export const ARM_TIMEOUT_MS = 5000;
+export const DOUBLE_MS = 450;
 
 export type Gesture<K extends string> =
 	| { kind: "tap"; key: K }
+	| { kind: "double"; key: K }
 	| { kind: "arm"; key: K }
 	| { kind: "fire"; key: K }
 	| { kind: "disarm"; key: K }
@@ -25,6 +30,9 @@ export class Grammar<K extends string> {
 	private downAt = new Map<K, number>();
 	private armedKey: K | undefined;
 	private armedAt = 0;
+	private lastTap: { key: K; at: number } | undefined;
+	/** `listens`: whether a second quick tap on this key means "go there". Asked at press time, since a deck can change. */
+	constructor(private readonly listens: (key: K) => boolean = () => false) {}
 
 	get armed(): K | undefined {
 		return this.armedKey;
@@ -41,6 +49,9 @@ export class Grammar<K extends string> {
 		const held = now - down;
 		if (held > HOLD_MAX_MS) return { kind: "none" };
 
+		const before = this.lastTap;
+		this.lastTap = undefined;
+
 		this.expire(now);
 		if (this.armedKey !== undefined) {
 			const was = this.armedKey;
@@ -53,6 +64,9 @@ export class Grammar<K extends string> {
 			this.armedAt = now;
 			return { kind: "arm", key };
 		}
+		// The window runs from the first tap's release to the second tap's press.
+		if (before?.key === key && this.listens(key) && down - before.at <= DOUBLE_MS) return { kind: "double", key };
+		this.lastTap = { key, at: now };
 		return { kind: "tap", key };
 	}
 

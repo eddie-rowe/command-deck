@@ -44,9 +44,15 @@ A person who only reads summaries slowly loses the ability to judge the work. Wh
 
 A briefing that is read aloud uses sentences under about 14 words, no lists, no headings, no markup, and at most three numbers, rounded. It ends by repeating the first thing: "Again, the first thing is…" because the listener cannot scroll back.
 
-## 9. Looking is free; acting takes two steps
+## 9. Each press means one thing, and acting takes two steps
 
-A tap only looks. Anything that starts something takes a hold, a release and a tap, and the armed key says what the tap will do. The deck itself never sends, pays, books, posts or deletes. The Talk key opens a window where the owner talks to Claude; anything done there is done by the owner, through Claude's own permission prompts.
+Every key answers the same three questions the same way, so the owner never has to remember what a press does on a particular key.
+
+- **Tap tells.** The key says what its face has no room for: what is behind the reading and the next move. "Electricity is due in 3 days. After that, Gas in 6 days. Hold and tap once it is done." It never just reads the subtitle back. The words come from what the deck already holds and the key's own list, so the answer is instant, nothing opens and nothing is fetched. A reading too old to trust is called unknown, never fine.
+- **Two quick taps go there.** The place to read more or act opens: the report, the page, the list. It navigates and changes nothing.
+- **Hold, release, tap does the slow work.** A run, a fetch, a spoken briefing, ticking an item off. The armed key says what the tap will do.
+
+The deck itself never sends, pays, books, posts or deletes. The Talk key is the one key with a plain tap: it opens a window where the owner talks to Claude, and anything done there is done by the owner, through Claude's own permission prompts.
 
 ## 10. Counts and times on keys, never content
 

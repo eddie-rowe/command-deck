@@ -3,7 +3,7 @@
 Turn an Elgato Stream Deck into a personal command center. Each key is a status, a door, a briefing, or a dialog:
 
 - **Status**: a count or a time. "2 to reply", "next 2:30pm", "Rent 2d", "3 due".
-- **Door**: tap to open a page or a file.
+- **Door**: tap twice to open a page or a file.
 - **Briefing**: hold the key, release, tap. A read-only Claude run writes a report, and can read it aloud.
 - **Talk**: tap to open a window with Claude, briefed as your secretary. Type, or hold Space and speak.
 
@@ -21,7 +21,7 @@ A deck is for someone with little time and a lot running without them. It borrow
 | Recommend, with one reason | Each ask is the fact, then "I recommend", then why. Three asks at most. |
 | Say what is hard to undo | Money, sent messages and commitments get one plain warning. Everything else is quick to decide. |
 | Distrust green | Green needs fresh, first-hand evidence. Old or missing readings show "?", and a briefing says what it could not verify. |
-| Looking is free; acting takes two steps | Tap only looks. Starting anything takes hold, release, tap. |
+| Each press means one thing | Tap tells: the key says in a sentence why it looks that way. Two quick taps go there. Hold, release, tap does the slow work. |
 | Counts, never content | A key shows "2 to reply", never a name, a subject or an amount. |
 
 This is a Claude Code plugin. Its one skill, `setup`, interviews you, writes your deck and installs it, and comes back whenever you want a new key, a new deck or a different voice. Templates are included for a **life** deck (email, calendar, groceries, chores, bills such as mortgage, gas and electricity, and health appointments such as doctor, dentist and therapy), a **work** deck and a **side-project** deck. You can have several decks, each on its own Stream Deck profile.

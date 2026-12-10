@@ -8,6 +8,8 @@ import { keyFace } from "../src/core/faces.js";
 import { renderFace } from "../src/core/render.js";
 import { markDone, nextDue, openItems, parseRecurring, readChecklist, readRecurring } from "../src/core/lists.js";
 import { speakable } from "../src/core/speakable.js";
+import { keySentence, subForVoice, tellKey } from "../src/core/tell.js";
+import { DOUBLE_MS, Grammar } from "../src/core/grammar.js";
 
 describe("tools a deck may use", () => {
 	it("allows reading", () => {
@@ -153,6 +155,12 @@ describe("talk keys", () => {
 	});
 
 	it("a deck may name a neural voice, and a malformed one stops the deck loading", () => {
+		const both = deckWith({ talk: { brief: "p.md" } }, { voice: { piper: "C:/p/piper.exe", model: "C:/p/jenny.onnx", python: "C:/v/python.exe", name: "en-IE-EmilyNeural" } });
+		expect(both.deck?.voice).toEqual({ piper: "C:/p/piper.exe", model: "C:/p/jenny.onnx", python: "C:/v/python.exe", name: "en-IE-EmilyNeural" });
+		expect(deckWith({ talk: { brief: "p.md" } }, { voice: { piper: "C:/p/piper.exe", model: "C:/p/jenny.onnx" } }).deck?.voice).toEqual({ piper: "C:/p/piper.exe", model: "C:/p/jenny.onnx" });
+		expect(deckWith({ talk: { brief: "p.md" } }, { voice: { piper: "C:/p/piper.exe" } }).problems.join()).toContain("a local voice needs");
+		expect(deckWith({ talk: { brief: "p.md" } }, { voice: { piper: "C:/p/piper.exe", model: "C:/p/jenny.txt" } }).problems.join()).toContain("a local voice needs");
+		expect(deckWith({ talk: { brief: "p.md" } }, { voice: {} }).problems.join()).toContain("voice: needs");
 		const ok = deckWith({ talk: { brief: "p.md" } }, { voice: { python: "C:/v/python.exe", name: "fr-CA-SylvieNeural", rate: "-8%" } });
 		expect(ok.deck?.voice).toEqual({ python: "C:/v/python.exe", name: "fr-CA-SylvieNeural", rate: "-8%" });
 		expect(deckWith({ talk: { brief: "p.md" } }).deck?.voice).toBeUndefined();
@@ -274,5 +282,73 @@ describe("spoken reports", () => {
 		const out = speakable(long, 300);
 		expect(out.length).toBeLessThan(340);
 		expect(out.endsWith("is here. The rest is in the report.")).toBe(true);
+	});
+});
+
+describe("press styles", () => {
+	it("two quick taps on a listening key are a tap, then a double; elsewhere they are two taps", () => {
+		const g = new Grammar<string>((k) => k === "a");
+		g.keyDown("a", 0);
+		expect(g.keyUp("a", 80)).toEqual({ kind: "tap", key: "a" }); // at once, nothing held back
+		g.keyDown("a", 300);
+		expect(g.keyUp("a", 380)).toEqual({ kind: "double", key: "a" });
+		g.keyDown("b", 1000);
+		expect(g.keyUp("b", 1080)).toEqual({ kind: "tap", key: "b" });
+		g.keyDown("b", 1200);
+		expect(g.keyUp("b", 1280)).toEqual({ kind: "tap", key: "b" });
+	});
+	it("a slow second tap, a third tap, or an armed key never make a double", () => {
+		const g = new Grammar<string>(() => true);
+		g.keyDown("a", 0);
+		g.keyUp("a", 80);
+		g.keyDown("a", 80 + DOUBLE_MS + 1);
+		expect(g.keyUp("a", 700).kind).toBe("tap");
+		g.keyDown("a", 800);
+		expect(g.keyUp("a", 860).kind).toBe("double");
+		g.keyDown("a", 950);
+		expect(g.keyUp("a", 1010).kind).toBe("tap");
+		g.keyDown("a", 3000);
+		expect(g.keyUp("a", 3700).kind).toBe("arm");
+		g.keyDown("a", 3800);
+		expect(g.keyUp("a", 3880).kind).toBe("fire");
+	});
+	it("a tapped key says what its colour means and unpacks the sub line", () => {
+		expect(keySentence({ look: "waiting", label: "Bills", sub: "Gas 3d" })).toBe("Bills is amber, your move: Gas is due in 3 days.");
+		expect(keySentence({ look: "failed", label: "Bills", sub: "Mortgage late" })).toBe("Bills is red: Mortgage is late.");
+		expect(keySentence({ look: "ok", label: "Health", sub: "next 27d" })).toBe("Health is green: next one due in 27 days.");
+		expect(keySentence({ look: "waiting", label: "Errands", sub: "2 items" })).toBe("Errands is amber, your move: 2 items.");
+		expect(keySentence({ look: "unknown", label: "Email", sub: "stale 3h" })).toBe("Email has no fresh reading: stale 3 hours."); // unknown is never called fine
+		expect(keySentence({ look: "quiet", label: "" })).toBe("");
+		expect(subForVoice("failed · 1m")).toBe("failed, 1 minute");
+		expect(subForVoice("5 due")).toBe("5 are due");
+		expect(subForVoice("Bins due")).toBe("Bins is due");
+	});
+});
+
+describe("what a tapped key says beyond its face", () => {
+	const now = Date.parse("2026-12-09T18:00:00Z");
+	const list = (kind: "checklist" | "recurring", over = {}) => ({ label: kind === "checklist" ? "Errands" : "Bills", list: { file: "l.md", kind, warnDays: 3, lateIsRed: true, nudge: true, ...over } });
+	const face = { look: "quiet" as const, label: "x" };
+	it("a bills key names what is due, what comes after, and how to tick it off", () => {
+		const text = "- Mortgage | monthly 1 | done 2026-11-27\n- Electricity | monthly 12 | done 2026-11-10\n- Gas | monthly 15 | done 2026-11-14\n";
+		expect(tellKey(list("recurring"), {}, face, now, "2026-12-09", text)).toBe("Electricity is due in 3 days. After that, Gas in 6 days. Hold and tap once it is done.");
+		expect(tellKey(list("recurring"), {}, face, now, "2026-12-14", text)).toBe("Electricity is 2 days late. After that, Gas in 1 day. Hold and tap once it is done.");
+		expect(tellKey(list("recurring"), {}, face, now, "2026-12-01", "- Gas | monthly 15 | done 2026-11-14\n")).toBe("Nothing on Bills is due soon. The next is Gas, in 14 days.");
+		expect(tellKey(list("recurring"), {}, face, now, "2026-12-09", undefined)).toContain("could not be read, so this is unknown");
+	});
+	it("a checklist key gives the count and the first item", () => {
+		expect(tellKey(list("checklist"), {}, face, now, "2026-12-09", "- [ ] return the parcel\n- [x] done one\n- [ ] buy stamps\n")).toBe("2 things are on Errands. The first is: return the parcel. Double tap opens the list.");
+		expect(tellKey(list("checklist"), {}, face, now, "2026-12-09", "# Errands\n")).toBe("The Errands list is empty.");
+	});
+	it("a checked key says how old its reading is, and will not vouch for a stale one", () => {
+		const cfg = { label: "Email", open: "https://mail.google.com" };
+		expect(tellKey(cfg, { check: { everyMinutes: 60, status: { look: "waiting", sub: "3 waiting" }, atMs: now - 20 * 60_000 } }, face, now, "2026-12-09")).toBe("Email: 3 waiting, as of 20 minutes ago. Double tap opens it.");
+		expect(tellKey(cfg, { check: { everyMinutes: 60, status: { look: "ok", sub: "clear" }, atMs: now - 5 * 3_600_000 } }, face, now, "2026-12-09")).toBe("Email was last checked 5 hours ago. That is too old to trust, so treat it as unknown.");
+	});
+	it("a briefing key says how old its report is, or that a run failed", () => {
+		const cfg = { label: "Today", run: { prompt: "p.md", tools: [], speak: true, timeoutMinutes: 10 } };
+		expect(tellKey(cfg, { reportAt: now - 3 * 3_600_000 }, face, now, "2026-12-09")).toBe("The last Today report is 3 hours old. Double tap opens it. Hold and tap for a fresh one.");
+		expect(tellKey(cfg, { failedAt: now - 2 * 60_000 }, face, now, "2026-12-09")).toBe("The last Today run failed 2 minutes ago and saved nothing. Hold and tap to try again.");
+		expect(tellKey(cfg, { runningSince: now - 60_000 }, face, now, "2026-12-09")).toBe("Today has been working for 1 minute. Hold and tap to stop it.");
 	});
 });

@@ -27,13 +27,16 @@ const deckId = manifest.UUID.split(".").pop()!;
 
 const host = new DeckHost(join(baseDir(), deckId), {
 	run: runClaude,
-	speak,
+	speak: (text, voice) => speak(text, voice, process.platform, (line) => streamDeck.logger.info(`speech ${line}`)),
 	openDialog: (opts) => openDialog(opts, (message) => streamDeck.logger.info(message)),
 	openUrl: (url) => void streamDeck.system.openUrl(url),
 	openFile: openLocalFile,
 	log: (message) => streamDeck.logger.info(message),
 });
-const grammar = new Grammar<Spot>();
+const grammar = new Grammar<Spot>((spot) => {
+	const id = idAt(spot);
+	return !!id && host.listens(id);
+});
 const budget = new UpdateBudget(Date.now());
 const visible = new Map<Spot, KeyHandle>();
 const lastLook = new Map<Spot, string>();
@@ -72,10 +75,12 @@ class DeckKey extends SingletonAction {
 		if (!spot) return;
 		const now = new Date();
 		const gesture = grammar.keyUp(spot, now.getTime());
-		if (gesture.kind === "tap" || gesture.kind === "arm" || gesture.kind === "fire") {
+		if (gesture.kind !== "none") streamDeck.logger.info(`press ${gesture.key}: ${gesture.kind}`);
+		if (gesture.kind === "tap" || gesture.kind === "double" || gesture.kind === "arm" || gesture.kind === "fire") {
 			const id = idAt(gesture.key);
 			if (!id) grammar.disarm();
-			else if (gesture.kind === "tap") host.tap(id);
+			else if (gesture.kind === "tap") host.tap(id, now);
+			else if (gesture.kind === "double") host.double(id);
 			else if (gesture.kind === "fire") host.fire(id, now);
 			else if (!host.armSub(id)) {
 				grammar.disarm();

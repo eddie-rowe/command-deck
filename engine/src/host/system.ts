@@ -69,7 +69,14 @@ export interface Speech {
 	stop(): void;
 }
 
-const SYNTH_TIMEOUT_MS = 30_000;
+/**
+ * The cloud service usually answers in two or three seconds, and now and then hangs for
+ * most of a minute. So give up on a slow try early and ask once more before moving on.
+ */
+const SYNTH_TIMEOUT_MS = 10_000;
+const SYNTH_TRIES = 2;
+/** A local voice takes under a second; this long means something is wrong with it. */
+const LOCAL_TIMEOUT_MS = 20_000;
 const PS_ARGS = ["-NoProfile", "-NonInteractive", "-Command"];
 
 const WINDOWS_VOICE = [
@@ -99,37 +106,46 @@ export function rateArgs(rate: string | undefined): string[] {
 }
 
 /**
- * Reads text aloud. With a neural voice in the deck file, the text is sent to
- * Microsoft's read-aloud service (through the edge-tts Python package) and the
- * audio is played here. If that fails for any reason, or the deck names no voice,
- * the voice built into the system reads it (`say` on macOS, System.Speech on
- * Windows) and nothing leaves the machine.
+ * Reads text aloud. Three voices, tried in this order, each only if the deck names it:
  *
- * The text goes in on stdin, never on a command line. The audio is a temp file
- * that is deleted once played.
+ *   1. A local voice (Piper): made on this machine in well under a second. Nothing
+ *      leaves it.
+ *   2. A cloud voice: the text is sent to Microsoft's read-aloud service (through the
+ *      edge-tts Python package) and the audio is played here.
+ *   3. The system's own voice (`say` on macOS, System.Speech on Windows). Always
+ *      there, and nothing leaves the machine.
+ *
+ * If one fails for any reason, the next one reads. The text goes in on stdin, never on
+ * a command line. The audio is a temp file that is deleted once played.
+ *
+ * `note` receives one short line per step: what ran and how it ended. Never the text.
  */
-export function speak(text: string, voice?: Voice, platform: string = process.platform): Speech {
+export function speak(text: string, voice?: Voice, platform: string = process.platform, note: (line: string) => void = () => {}): Speech {
 	let child: ChildProcess | undefined;
 	let stopped = false;
 
 	/** Run one step to its end. Resolves true on a clean exit. */
-	const step = (cmd: string, args: string[], input: string | undefined, env?: NodeJS.ProcessEnv, timeoutMs?: number) =>
+	const step = (name: string, cmd: string, args: string[], input: string | undefined, env?: NodeJS.ProcessEnv, timeoutMs?: number) =>
 		new Promise<boolean>((resolve) => {
 			if (stopped) return resolve(false);
+			const began = Date.now();
 			let timer: NodeJS.Timeout | undefined;
 			try {
 				child = spawn(cmd, args, { windowsHide: true, stdio: [input === undefined ? "ignore" : "pipe", "ignore", "ignore"], env: env ?? process.env });
-			} catch {
+			} catch (err) {
+				note(`${name}: could not start (${String(err)})`);
 				return resolve(false);
 			}
 			const mine = child;
-			if (timeoutMs) timer = setTimeout(() => mine.kill(), timeoutMs);
-			mine.on("error", () => {
+			if (timeoutMs) timer = setTimeout(() => killTree(mine, platform), timeoutMs);
+			mine.on("error", (err) => {
 				clearTimeout(timer);
+				note(`${name}: error ${String(err)}`);
 				resolve(false);
 			});
 			mine.on("close", (code) => {
 				clearTimeout(timer);
+				note(`${name}: exit ${code} after ${Date.now() - began} ms${stopped ? ", stopped by a key" : ""}`);
 				resolve(code === 0 && !stopped);
 			});
 			if (input !== undefined) {
@@ -139,30 +155,52 @@ export function speak(text: string, voice?: Voice, platform: string = process.pl
 		});
 
 	const play = (file: string): Promise<boolean> => {
-		if (platform === "win32") return step("powershell.exe", [...PS_ARGS, WINDOWS_PLAY], undefined, { ...process.env, CD_AUDIO: file });
-		if (platform === "darwin") return step("/usr/bin/afplay", [file], undefined);
+		if (platform === "win32") return step("play audio", "powershell.exe", [...PS_ARGS, WINDOWS_PLAY], undefined, { ...process.env, CD_AUDIO: file });
+		if (platform === "darwin") return step("play audio", "/usr/bin/afplay", [file], undefined);
 		return Promise.resolve(false);
 	};
 
-	const neural = async (v: Voice): Promise<boolean> => {
-		const file = join(tmpdir(), `command-deck-${randomUUID()}.mp3`);
+	const local = async (piper: string, model: string): Promise<boolean> => {
+		const file = join(tmpdir(), `command-deck-${randomUUID()}.wav`);
 		try {
-			const made = await step(v.python, ["-m", "edge_tts", "--voice", v.name, ...rateArgs(v.rate), "--file", "-", "--write-media", file], text, { ...process.env, PYTHONUTF8: "1" }, SYNTH_TIMEOUT_MS);
-			if (!made || !hasBytes(file)) return false;
-			return await play(file);
+			// Piper speaks one line at a time and writes each over the last, so send one line.
+			const line = text.replace(/\s*\r?\n\s*/g, " ").trim();
+			const made = (await step("make audio", piper, ["--model", model, "--output_file", file, "--sentence_silence", "0.35"], `${line}\n`, undefined, LOCAL_TIMEOUT_MS)) && hasBytes(file);
+			return made ? await play(file) : false;
 		} finally {
-			rmSync(file, { force: true });
+			remove(file);
+		}
+	};
+
+	const cloud = async (python: string, name: string, rate: string | undefined): Promise<boolean> => {
+		// One file per try: a try that was given up on may still hold its own file open.
+		const files: string[] = [];
+		try {
+			for (let i = 0; i < SYNTH_TRIES && !stopped; i++) {
+				const file = join(tmpdir(), `command-deck-${randomUUID()}.mp3`);
+				files.push(file);
+				const made = (await step("fetch audio", python, ["-m", "edge_tts", "--voice", name, ...rateArgs(rate), "--file", "-", "--write-media", file], text, { ...process.env, PYTHONUTF8: "1" }, SYNTH_TIMEOUT_MS)) && hasBytes(file);
+				if (made) return await play(file);
+			}
+			return false;
+		} finally {
+			for (const file of files) remove(file);
 		}
 	};
 
 	const system = (): Promise<boolean> => {
-		if (platform === "win32") return step("powershell.exe", [...PS_ARGS, WINDOWS_VOICE], text);
-		if (platform === "darwin") return step("/usr/bin/say", ["-f", "-"], text);
+		if (platform === "win32") return step("system voice", "powershell.exe", [...PS_ARGS, WINDOWS_VOICE], text);
+		if (platform === "darwin") return step("system voice", "/usr/bin/say", ["-f", "-"], text);
 		return Promise.resolve(false);
 	};
 
 	const run = async (): Promise<boolean> => {
-		if (voice && (await neural(voice))) return true;
+		note(`start: ${text.length} characters`);
+		// Whatever goes wrong with one voice, the next still gets its turn.
+		const failed = (which: string) => (err: unknown) => (note(`${which} voice failed: ${String(err)}`), false);
+		if (voice?.piper && voice.model && (await local(voice.piper, voice.model).catch(failed("local")))) return true;
+		if (stopped) return false;
+		if (voice?.python && voice.name && (await cloud(voice.python, voice.name, voice.rate).catch(failed("cloud")))) return true;
 		// Stopped by a key press: do not start over in the other voice.
 		if (stopped) return false;
 		return system();
@@ -172,13 +210,39 @@ export function speak(text: string, voice?: Voice, platform: string = process.pl
 		done: run().catch(() => false),
 		stop: () => {
 			stopped = true;
-			try {
-				child?.kill();
-			} catch {
-				// Already gone.
-			}
+			if (child) killTree(child, platform);
 		},
 	};
+}
+
+/**
+ * End a step and whatever it started. A venv's python.exe is a launcher that runs the
+ * real interpreter as its child, so killing the launcher alone leaves the fetch running
+ * with the audio file held open.
+ */
+function killTree(child: ChildProcess, platform: string): void {
+	try {
+		if (platform === "win32" && child.pid !== undefined) {
+			spawn("taskkill.exe", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
+		} else child.kill();
+	} catch {
+		// Already gone.
+	}
+}
+
+/** Delete a temp file. If something still holds it, try once more shortly; never throw. */
+function remove(file: string): void {
+	try {
+		rmSync(file, { force: true });
+	} catch {
+		setTimeout(() => {
+			try {
+				rmSync(file, { force: true });
+			} catch {
+				// Left for the system's temp cleanup.
+			}
+		}, 5000).unref();
+	}
 }
 
 function hasBytes(file: string): boolean {

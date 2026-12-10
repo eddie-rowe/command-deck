@@ -75,9 +75,10 @@ A key with a `recurring` list cannot also have a `run`: hold-then-tap already ti
 
 | Press | Effect |
 | --- | --- |
-| Tap | Opens the unread report if there is one; otherwise `open`; otherwise the list file; otherwise the last report. On a talk key, brings the dialog window to the front or opens one. Changes nothing. |
+| Tap | The key says what its face has no room for (`tellKey` in `engine/src/core/tell.ts`): for a recurring list, what is due, what comes after and how to tick it off; for a checklist, the count and the first item; for a checked key, the reading and how old it is; for a briefing key, how old its report is. Nothing opens and nothing is fetched. On a talk key, brings the dialog window to the front or opens one. |
+| Two taps within 0.45 s | Opens the unread report if there is one; otherwise `open`; otherwise the list file; otherwise the last report. Changes nothing. The first tap's sentence is cut short. A talk key has no double tap. |
 | Hold 0.6 s, release, tap | Starts the key's `run`. On a running key, stops it. On a `recurring` list, stamps the named item done today. |
-| Any press while a report is being read aloud | Stops the voice and does nothing else. |
+| Any press while something is being read aloud | Stops the voice and does nothing else. |
 
 An armed key turns white and says what the tap will do. It disarms after 5 seconds or when another key is pressed.
 
@@ -102,6 +103,16 @@ A talk key is how the owner hands something to Claude: "move my dentist appointm
 - **Needs** Windows Terminal (`wt.exe`) on Windows, or Terminal on macOS. The first time, Claude asks whether to trust the `talk` folder.
 
 ## The voice
+
+A deck speaks on a tap (one sentence) and after a run with `speak` (the report). Three voices are tried in order, each only if the deck file names it: a local voice, a cloud voice, then the system's own. If one fails, the next reads.
+
+**A local voice is the one to set up.** It answers in about half a second, works offline, and nothing leaves the machine; a tap that takes five seconds to speak is not worth tapping. It uses Piper:
+
+1. Download `piper_windows_amd64.zip` (or the macOS build) from the `rhasspy/piper` GitHub releases and unpack it into `<base>/voice/piper`. Ask the owner before downloading.
+2. Download one voice's `.onnx` and `.onnx.json` from `rhasspy/piper-voices` on Hugging Face into `<base>/voice/piper/voices`. `en_GB-jenny_dioco-medium` is an Irish woman; `en_US-amy-medium` and `en_GB-alba-medium` are other clear ones. Each voice has its own licence on its model card.
+3. Set `voice.piper` to the full path of the Piper program and `voice.model` to the full path of the `.onnx` file.
+
+A cloud voice can sit in the same `voice` object as the spare (`python` and `name`, below). On 9 Dec 2026 the cloud service took between 1 and 45 seconds for the same text, which is why it is no longer the first choice.
 
 With no `voice` in the deck file, reports are read by the system's own voice (`say` on macOS, System.Speech on Windows) and nothing leaves the machine.
 

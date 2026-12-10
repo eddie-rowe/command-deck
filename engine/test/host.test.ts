@@ -63,9 +63,10 @@ describe("talk key and voice", () => {
 		// The dialog is not a run: the deck starts nothing itself and there is nothing to arm.
 		expect(runs).toHaveLength(0);
 		expect(host.armSub("talk")).toBeUndefined();
-		// A double tap is one dialog.
+		// Two quick taps are one dialog, and a talk key does not listen for a double.
 		host.tap("talk");
 		expect(dialogs).toHaveLength(1);
+		expect(host.listens("talk")).toBe(false);
 	});
 
 	it("a missing brief opens nothing and shows as failed", () => {
@@ -111,8 +112,8 @@ describe("deck host", () => {
 		expect(host.armSub("email")).toBeUndefined();
 	});
 
-	it("tap opens and never runs; hold-then-tap runs with only the named read tools, in the deck's own folder", async () => {
-		const { host, home, runs, opened } = setup(
+	it("tap tells, double tap opens, neither runs; hold-then-tap runs with only the named read tools, in the deck's own folder", async () => {
+		const { host, home, runs, opened, spoken } = setup(
 			{ name: "Life", claudePath: "/x/claude", rows: [["email", ""]], keys: { email: { label: "Email", open: "https://mail.google.com", run: { prompt: "prompts/email.md", tools: [READ] } } } },
 			{ "prompts/email.md": "Triage my inbox." },
 		);
@@ -120,7 +121,11 @@ describe("deck host", () => {
 		expect(host.keyAt(0, 0)).toBe("email");
 		expect(host.face(undefined, noon)).toEqual({ look: "quiet", label: "" }); // a blank key
 
-		host.tap("email");
+		host.tap("email", noon);
+		expect(opened).toEqual([]); // a tap only tells
+		expect(spoken.at(-1)!.text).toBe("Email has not been run yet. Hold and tap to run it. It reads, and changes nothing.");
+		host.double("email");
+		expect(spoken.at(-1)!.stopped).toBe(true); // going there cuts the sentence short
 		expect(opened).toEqual(["https://mail.google.com"]);
 		expect(runs).toHaveLength(0);
 
@@ -142,10 +147,12 @@ describe("deck host", () => {
 		expect(reports).toHaveLength(1);
 		expect(reports[0]).toMatch(/^\d{4}-\d{2}-\d{2}-\d{4}-email\.md$/);
 
-		// The first tap opens the unread report; after that the key opens its page again.
-		host.tap("email");
+		// A tap says a report is waiting. The first double tap opens it; after that the key opens its page again.
+		host.tap("email", noon);
+		expect(spoken.at(-1)!.text).toBe("A new Email report is ready. Double tap opens it.");
+		host.double("email");
 		expect(opened[1]).toBe(join(home, "reports", reports[0]!));
-		host.tap("email");
+		host.double("email");
 		expect(opened[2]).toBe("https://mail.google.com");
 	});
 
@@ -191,8 +198,9 @@ describe("deck host", () => {
 		expect(host.armSub("groceries")).toBeUndefined(); // nothing to arm on a checklist
 		expect(host.armSub("chores")).toBe("Bins done?");
 
-		host.tap("chores");
+		host.double("chores");
 		expect(opened).toEqual([join(home, "lists/chores.md")]);
+		expect(host.listens("chores")).toBe(true);
 		expect(readFileSync(join(home, "lists/chores.md"), "utf8")).toContain("done 2026-11-20"); // a tap changed nothing
 
 		host.fire("chores", noon);

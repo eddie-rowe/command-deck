@@ -6,17 +6,20 @@ import { dialogDue, dialogTitle } from "../core/dialog.js";
 import { brokenFace, keyFace, type KeyState } from "../core/faces.js";
 import { markDone, readChecklist, readRecurring, type Reading } from "../core/lists.js";
 import { speakable } from "../core/speakable.js";
+import { tellKey } from "../core/tell.js";
 import type { Face } from "../core/types.js";
 import type { Run, RunOptions } from "./launcher.js";
 import type { DialogOptions, Speech } from "./system.js";
 
 /**
- * Everything a deck does, behind the three gestures: tap looks, hold arms, tap fires.
+ * Everything a deck does, behind its press styles. Each means one thing on every key:
  *
- *   tap    opens something: an unread report, the key's page, its list, or on a talk
- *          key a window to talk to Claude in. Changes nothing.
- *   fire   starts the key's run, stops it if it is running, or ticks off the top
- *          item of a recurring list.
+ *   tap     tells: the key says one sentence on why it looks the way it does, from the
+ *           face it already shows. On a talk key it opens the window to talk to Claude in.
+ *   double  goes: opens the place to read more or act (an unread report, the key's
+ *           page, its list). Changes nothing.
+ *   fire    (hold, then tap) does the slow work: starts the key's run, stops it if it
+ *           is running, or ticks off the top item of a recurring list.
  *
  * Runs are `claude -p` with only the read-only tools the deck file names. They work
  * in an empty folder of the deck's own, never in a repository.
@@ -228,8 +231,38 @@ export class DeckHost {
 		return true;
 	}
 
-	tap(id: string): void {
+	/** Whether two quick taps mean something on this key. A talk key has one thing to do, on one tap. */
+	listens(id: string): boolean {
+		const key = this.deck?.keys[id];
+		return !!key && !key.talk;
+	}
+
+	tap(id: string, now: Date = new Date()): void {
 		if (this.hush()) return;
+		const key = this.deck?.keys[id];
+		if (!key) return;
+		if (key.talk) return this.openTalk(id, key.talk.brief);
+		// From what the deck already holds, plus the key's own list file. Nothing is fetched
+		// and nothing opens. It says what the face has no room for, not the face over again.
+		let listText: string | undefined;
+		if (key.list) {
+			try {
+				listText = readFileSync(join(this.home, key.list.file), "utf8");
+			} catch {
+				// tellKey says the list could not be read.
+			}
+		}
+		this.speakNow(id, tellKey(key, this.state(id), this.face(id, now), now.getTime(), localDay(now), listText));
+	}
+
+	/** Two quick taps: go to where the key's item is read or acted on. */
+	double(id: string): void {
+		// The first tap began a sentence. Going there ends it; the press is not used up.
+		if (this.speech) {
+			this.speech.s.stop();
+			this.state(this.speech.key).speaking = false;
+			this.speech = undefined;
+		}
 		const key = this.deck?.keys[id];
 		if (!key) return;
 		const st = this.state(id);
@@ -335,7 +368,10 @@ export class DeckHost {
 	}
 
 	private say(id: string, report: string): void {
-		const text = speakable(report);
+		this.speakNow(id, speakable(report));
+	}
+
+	private speakNow(id: string, text: string): void {
 		if (!text) return;
 		this.speech?.s.stop();
 		const s = this.deps.speak(text, this.deck?.voice);
